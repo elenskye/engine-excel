@@ -1,0 +1,10 @@
+[package]
+name = "engine-excel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Pith、Pomelo 共用的表格引擎：读、查、找、改单元格和行、新建表；公式交给 Excel 重算"
+license = "UNLICENSED"
+publish = false
+
+[dependencies]
