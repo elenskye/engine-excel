@@ -1,6 +1,6 @@
 # ROADMAP
 
-现在：**v0.1.0 计划**（只有计划和骨架，没有可用的接口）。下一步 v0.2.0：读与查。**v0.2.0 的 Phase 计划已写，等站主看过再开工。**
+现在：**v0.2.0 读与查，Phase 1、2 做完**（2026-11-27，站主让本机 Claude 直接做）：样本、旧代码对照、读 .xlsx。下一步 Phase 3「读与查」。
 
 分工见 `CLAUDE.md`「二」：Codex 在本机实施，本机 Claude 审核、commit、打 tag；云端 Claude 不做本引擎。设计见 `docs/design.md`，范围见 `docs/decisions/0001`。
 
@@ -9,7 +9,7 @@
 | 版本 | 内容 | 在哪个仓库 | 状态 |
 | --- | --- | --- | --- |
 | v0.1.0 | 计划、设计稿、骨架 | engine-excel | 完成（没打 tag） |
-| v0.2.0 | **读与查**：值、公式和上次的结果、日期和百分比；大表按需查（按行号、按条件）；CSV（编码、分隔符）；.xls、.xlsb、.ods、Numbers 只读；`excel_find`（表名 + 单元格 + 表头）；工具包和命令行 | engine-excel | 计划已写，等批 |
+| v0.2.0 | **读与查**：值、公式和上次的结果、日期和百分比；大表按需查（按行号、按条件）；CSV（编码、分隔符）；.xls、.xlsb、.ods、Numbers 只读；`excel_find`（表名 + 单元格 + 表头）；工具包和命令行 | engine-excel | Phase 1–2 完成，Phase 3 起待做 |
 | v0.3.0 | **改与建**：改单元格（样式原样）；增删行（别的表里的公式、合并格、条件格式跟着移）；新建表；写出前用 calamine 独立核对；借本机 Excel 的重算验收 | engine-excel | 大纲 |
 | v0.4.0 | **接 Pomelo**：`youzi/excel.rs`（读、改、建）、`youzi/office.rs` 的读表和大表查询换成引擎 | Pomelo 为主，引擎补接口 | 大纲 |
 | v0.5.0 | **接 Pith**：`research/content.rs` 的读表和 CSV 换成引擎 | Pith 为主，引擎补接口 | 大纲 |
@@ -21,12 +21,12 @@
 
 ## v0.2.0 读与查（计划）
 
-Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.md`，本机 Claude 审过再进下一个。Phase 1–4 不依赖 engine-core，可以先做；Phase 5 要等 engine-core 发出 v0.2.0 的 tag。
+Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.md`，本机 Claude 审过再进下一个（Phase 1、2 是站主让本机 Claude 直接做的）。Phase 1–4 不依赖 engine-core，可以先做；Phase 5 要等 engine-core 发出 v0.2.0 的 tag。
 
 | Phase | 做什么 | 做完的样子 |
 | --- | --- | --- |
-| 1 骨架、样本与对照 | 依赖（`zip`、`quick-xml`、`calamine`、`encoding_rs`、`chardetng`、`serde`、`serde_json`，登记 `THIRD_PARTY.md`）；`samples` feature：搬 Pomelo 的 `sample_xlsx`、Pith 的 `platform_xlsx`，再拼设计稿 §9 列的那些；`examples/make_samples` 写出到 `samples/out/`；借本机 Excel 把生成的样本另存成 .xls、.xlsb、.ods，加一份 Excel 自己存的 .xlsx，提交进 `samples/fixed/`，来源写进 `samples/README.md`。**搬之前**先把旧代码（Pomelo `excel.rs` 的读、`office.rs` 的表格部分，Pith `content.rs` 的表格和 CSV）原样复制进 `tests/baseline/`，只补最少的垫片，在样本和真实副本上跑一遍存成对照（样本的进 `tests/fixtures/baseline/`，真实副本的只放 `local/baseline/`）；真实文件批量核对的骨架（`#[ignore]`，`ENGINE_EXCEL_REAL` 指向 `local/`） | 样本能生成；固定样本提交了；对照存好；`check.sh` 两种配置都过 |
-| 2 读 .xlsx | `Book::open`（按内容认格式；不是表格、损坏、加了密码、太大分开报；每个部件解压后的上限）；共享字符串（富文本、注音）、样式、日期（1900 / 1904、1900 年的闰年错）、百分比、数字的浮点误差、公式（共享公式平移、数组公式、`_xlfn.`）和「结果待 Excel 重算」；隐藏、保护、合并、不能改的地方、图表页；`outline`；表头的猜法；`Error` 枚举（中文 `Display`）；用 calamine 逐格独立核对 | `outline` 和带地址的读法和 Pomelo 的对照逐字段一样；每份样本每一格和 calamine 读出的值一致；真实副本也跑一遍 |
+| 1 骨架、样本与对照（完成） | 依赖（`zip`、`quick-xml`、`calamine`、`encoding_rs`、`chardetng`、`serde`、`serde_json`，登记 `THIRD_PARTY.md`）；`samples` feature：搬 Pomelo 的 `sample_xlsx`、Pith 的 `platform_xlsx`，再拼设计稿 §9 列的那些；`examples/make_samples` 写出到 `samples/out/`；借本机 Excel 把生成的样本另存成 .xls、.xlsb、.ods，加一份 Excel 自己存的 .xlsx，提交进 `samples/fixed/`，来源写进 `samples/README.md`。**搬之前**先把旧代码（Pomelo `excel.rs` 的读、`office.rs` 的表格部分，Pith `content.rs` 的表格和 CSV）原样复制进 `tests/baseline/`，只补最少的垫片，在样本和真实副本上跑一遍存成对照（样本的进 `tests/fixtures/baseline/`，真实副本的只放 `local/baseline/`）；真实文件批量核对的骨架（`#[ignore]`，`ENGINE_EXCEL_REAL` 指向 `local/`） | 样本能生成；固定样本提交了；对照存好；`check.sh` 两种配置都过 |
+| 2 读 .xlsx（完成） | `Book::open`（按内容认格式；不是表格、损坏、加了密码、太大分开报；每个部件解压后的上限）；共享字符串（富文本、注音）、样式、日期（1900 / 1904、1900 年的闰年错）、百分比、数字的浮点误差、公式（共享公式平移、数组公式、`_xlfn.`）和「结果待 Excel 重算」；隐藏、保护、合并、不能改的地方、图表页；`outline`；表头的猜法；`Error` 枚举（中文 `Display`）；用 calamine 逐格独立核对 | `outline` 和带地址的读法和 Pomelo 的对照逐字段一样；每份样本每一格和 calamine 读出的值一致；真实副本也跑一遍 |
 | 3 读与查 | `read` 的 `cells`、`table` 两种视图；`rows`、`columns`、`where`（设计稿 §5）；`limit`、`max_chars`、`next`；`grid`、`text`（Pith 原来的样子）；`Cancel` 逐行检查；用 10 万行的样本量时间和内存，定要不要流式读（写成决定） | Pomelo `read_rows`、`table_query` 和 Pith `sheet_text` 的对照一样（行号、日期的差别写进 `DIFF.md`）；10 万行的数字记进 `HANDOFF.md` |
 | 4 CSV 和旧格式 | CSV 的编码（设计稿 §6 的五步）和分隔符；.xls、.xlsb、.ods 经 calamine；Numbers 怎么读定下来（写成决定）并实现（macOS），非 Mac 交 `Unsupported`；和 engine-txt 定编码识别共用还是各写 | 每种编码的 CSV 样本解对，GBK、Big5 不乱码；Pith `csv_rows`、Pomelo `parse_csv` 的测试照样过；固定样本读出的值和它们的 .xlsx 原件一样；`cargo check --target aarch64-unknown-linux-gnu --all-targets` 过 |
 | 5 工具包和 find（等 engine-core v0.2.0） | 钉 engine-core 的 tag；`tools/excel_outline.json`、`excel_read.json`、`excel_find.json`（说明、参数、出错、例子）；`Toolkit` 实现；`src/bin/engine-excel.rs` 命令行；`excel_find`（设计稿 §4 的位置）；`where` 的文字比较换成 engine-core 的归一化；`docs/toolkit.md` 定稿 | 清单过 engine-core 的自检；命令行 `tools`、`describe`、`call` 跑通；find 在样本上整句、按词、简繁、全角、按显示的日期、公式里、隐藏的表里都命中，位置和表头对 |

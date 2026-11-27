@@ -1,0 +1,94 @@
+//! 错误：App 按种类分辨（`kind`），`Display` 是给人和模型看的一句中文，不带路径和文件里的原文。
+
+use std::fmt;
+
+/// 引擎的错误。种类见设计稿 §1；改文件的那几种（v0.3）到时候再加。
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Error {
+    /// 不是表格文件。
+    NotSpreadsheet,
+    /// 包或 XML 坏了；`part` 说是哪一部分（「工作簿」「工作表」「共享字符串」…）。
+    Damaged { part: &'static str },
+    /// 加了打开密码。
+    Locked,
+    /// 文件或解压后的某个部件超过上限（MB）。
+    TooLarge { limit_mb: u64 },
+    /// 没有这个名字的表；`have` 是有的表名。
+    NoSheet { name: String, have: Vec<String> },
+    /// 地址、行号范围、区域写错，或超出 Excel 的行列上限。
+    BadAddress { text: String },
+    /// 条件里的列名、列字母找不到；`have` 是表头里的列名。
+    NoColumn { name: String, have: Vec<String> },
+    /// 认不出 CSV 的编码。
+    UnknownEncoding,
+    /// 要读 Numbers 文件，但这台 Mac 没装 Numbers。
+    NumbersMissing,
+    /// 这一版还不支持，或这个平台上做不了。
+    Unsupported { what: &'static str },
+    /// 被 `Cancel` 取消了。
+    Cancelled,
+}
+
+impl Error {
+    /// 种类（给 App 分辨，也是工具结果里的 `kind`）。
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Error::NotSpreadsheet => "not_spreadsheet",
+            Error::Damaged { .. } => "damaged",
+            Error::Locked => "locked",
+            Error::TooLarge { .. } => "too_large",
+            Error::NoSheet { .. } => "no_sheet",
+            Error::BadAddress { .. } => "bad_address",
+            Error::NoColumn { .. } => "no_column",
+            Error::UnknownEncoding => "unknown_encoding",
+            Error::NumbersMissing => "numbers_missing",
+            Error::Unsupported { .. } => "unsupported",
+            Error::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NotSpreadsheet => write!(f, "这不是表格文件"),
+            Error::Damaged { part } => write!(
+                f,
+                "表格文件坏了（{part}读不了），请在 Excel 里打开后另存一份"
+            ),
+            Error::Locked => write!(f, "这份表格加了打开密码，请先去掉密码"),
+            Error::TooLarge { limit_mb } => write!(f, "表格文件太大（超过 {limit_mb} MB）"),
+            Error::NoSheet { name, have } => {
+                write!(f, "没有叫「{name}」的表（有：{}）", have.join("、"))
+            }
+            Error::BadAddress { text } => write!(
+                f,
+                "「{text}」不是格子、行号或区域的写法（写 B3、3-200、A1:F200 这样的）"
+            ),
+            Error::NoColumn { name, have } => {
+                if have.is_empty() {
+                    write!(
+                        f,
+                        "没有「{name}」这一列（这张表猜不出表头，写列字母，或用 header_row 指定表头行）"
+                    )
+                } else {
+                    write!(f, "没有「{name}」这一列（表头有：{}）", have.join("、"))
+                }
+            }
+            Error::UnknownEncoding => {
+                write!(f, "认不出 CSV 的文字编码，请指定编码（如 gbk、big5）")
+            }
+            Error::NumbersMissing => write!(
+                f,
+                "这台 Mac 没装 Numbers，读不了 .numbers 文件，请在 Numbers 里导出成 .xlsx"
+            ),
+            Error::Unsupported { what } => write!(f, "还不支持{what}"),
+            Error::Cancelled => write!(f, "已取消"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;

@@ -63,33 +63,42 @@
 | `verify_failed` | 写出后独立核对不过 | 不交文件；报告里写哪里不对 |
 | `numbers_missing` | 要读 Numbers 文件，但这台 Mac 没装 Numbers | 请用户在 Numbers 里导出成 .xlsx |
 
-## 2. Rust 接口草案
+## 2. Rust 接口
 
-全部同步，纯 Rust 部分可以跨线程。
+全部同步，纯 Rust 部分可以跨线程。v0.2 Phase 2 定下的部分（读 .xlsx）：
 
 ```rust
-let book = Book::open(&bytes, &Open { name: "预算.xlsx", encoding: None })?;
-    // 按内容认格式：.xlsx / .xlsm、.xls、.xlsb、.ods、CSV；NotSpreadsheet / Damaged / Locked / TooLarge 分开报
-book.outline();                                     // Outline：每张表的大小、表头、合并、不能改的地方
-book.read(&Read { sheet, rows, columns, filter, view, limit, max_chars, header_row })?;   // Rows + next
-book.grid(sheet)?;                                  // 整张表的显示文字（知识库、Pith 的正文用）
-book.text();                                        // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子）
-book.find(&query, &FindScope { sheets, range, within })?;              // Found<ExcelLoc>
+let book = Book::open(&bytes, &Open::new("预算.xlsx"))?;
+    // Open { name, encoding, limits: Limits { max_file, max_part }, cancel: Option<&Cancel> }
+    // 按内容认格式（sniff）；NotSpreadsheet / Damaged { part } / Locked / TooLarge 分开报
+book.outline();                       // Outline：每张表的大小、表头、合并、数组公式、隐藏、不能增删行的原因；.text() 给模型
+let sheet = book.sheet("预算 表")?;   // 先精确、再不分大小写；只有一张表时可以写 ""
+sheet.rows;                           // Vec<Row { row, hidden, cells: Vec<Cell { col, value, formula, stale }> }>，有内容的才留
+sheet.line(&row);                     // cells 视图的一行：3：A=房租 | B=3000 | D==B3*2（结果 6000）
+sheet.header_row(); sheet.header(r); sheet.row_label(&row); sheet.merged_into(col, row);
+verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐格比值和公式
+```
 
-numbers::open(path)?;                               // macOS：借 Numbers 导出（v0.2 Phase 4 定）
+后面的 Phase 要加的（草案）：
 
+```rust
+book.read(&Read { sheet, rows, columns, filter, view, limit, max_chars, header_row })?;   // Rows + next（Phase 3）
+book.grid(sheet)?;                                  // 整张表的显示文字（知识库、Pith 的正文用，Phase 3）
+book.text();                                        // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子，Phase 3）
+book.find(&query, &FindScope { sheets, range, within })?;              // Found<ExcelLoc>（Phase 5）
+numbers::open(path)?;                               // macOS：借 Numbers 导出（Phase 4 定）
 edit::plan(&book, &[Op]) -> Vec<Result<Planned, Refused>>;            // 每处的前后对照（v0.3）
 edit::apply(&bytes, &[Op])?;                        // (Vec<u8>, Report)，写出前用 calamine 核对（v0.3）
 create::xlsx(&[NewSheet])?;                         // Vec<u8>（v0.3）
-verify::compare(&before, &after, &[Op])?;           // Vec<Problem>
-
-tools::Toolkit                                      // 实现 engine_core::call::Toolkit
+verify::compare(&before, &after, &[Op])?;           // Vec<Problem>（v0.3）
+tools::Toolkit                                      // 实现 engine_core::call::Toolkit（Phase 5）
 ```
 
-- `Value = Empty | Text | Number | Bool | Date | Percent | Error`；`Cell { value, display, formula, stale, hidden }`。`display` 是 §3 写给模型的样子。
+- `Value = Empty | Text | Number | Date { serial, time_only } | Percent | Bool | Error`：日期一律是 1900 年起算的序号（1904 年起算的已换算）。`Cell::display()` 是值的样子，`Cell::text()` 是带公式的写法（§3）。
+- 读的结构只为读，不留原 XML；v0.3 改文件另走一套保原样的读法（`docs/decisions/0002`）。
 - `Op` 照 Pomelo：`Cell { sheet, cell, value }`、`AddRows { sheet, after, rows }`、`DeleteRow { sheet, row }`，能序列化（App 存在卡片里，用户勾选后原样交回 `apply`）。
-- `Toolkit` 的构造参数（App 交一次）：文件大小上限（默认 50 MB，照 Pomelo）、每个部件解压后的上限（默认 500 MB，防压缩炸弹）。
-- `Error` 枚举，中文 `Display`，映射到 engine-core 的 `ToolError` 种类。
+- `Toolkit` 的构造参数（App 交一次）：文件大小上限（默认 50 MB，照 Pomelo）、每个部件解压后的上限（默认 500 MB，防压缩炸弹），就是 `Limits`。
+- `Error` 枚举，中文 `Display`，`kind()` 是种类名，Phase 5 映射到 engine-core 的 `ToolError`。
 
 ## 3. 读法
 
@@ -98,11 +107,11 @@ tools::Toolkit                                      // 实现 engine_core::call:
 | 格子里存的 | 写成 |
 | --- | --- |
 | 共享字符串（`t="s"`）、行内字符串、富文本 | 文字；拼起各段，注音（`rPh`）不算 |
-| 数字 | 原样；超过 16 位的浮点误差（`0.30000000000000004`）收到 10 位小数 |
-| 日期格式的数字 | `2026-10-01`、`2026-10-01 12:00`、`06:00`。是不是日期看格式：内置的 14–22、27–36、45–47、50–58 号，或自定义格式里引号、方括号外有 y/m/d/h/s。`workbookPr date1904` 的从 1904 年算 |
+| 数字 | 最短能读回原数的写法（`31001.0` 写 `31001`）；超过 16 位的浮点误差（`0.30000000000000004`）收到 10 位小数；很小的用科学记数 |
+| 日期格式的数字 | `2026-10-01`、`2026-10-01 12:00`、`06:00`。是不是日期看格式：内置的 14–22、27–36、45–47、50–58 号，或自定义格式里引号、方括号外有 y/d/e（年号）、或只有 m 没有 h/s（`E+` 是科学记数）；只有 h/m/s（含 `[h]`）的只写时间。只认 `<numFmts>` 里的自定义格式。`workbookPr date1904` 的从 1904 年算，读进来就换成 1900 年起算的序号 |
 | 百分比格式的数字 | `12.5%`（内置 9、10 号，或自定义格式带 `%`） |
 | 布尔、错误 | `TRUE` / `FALSE`；`#REF!` 这类照原样 |
-| 公式 | `=B3*2（结果 6000）`；共享公式的子格由主格平移出自己的写法；`_xlfn.` 前缀去掉 |
+| 公式 | `=B3*2（结果 6000）`；共享公式的子格由主格平移出自己的写法；`_xlfn.` 前缀去掉；结果是空字符串的写 `（结果为空）` |
 | 没存结果的公式，或整份带「打开时全量重算」（引擎写过、Excel 还没存过） | `=SUM(B3:B5)（结果待 Excel 重算）` |
 
 - `cells` 视图：`行号：列=值 | 列=值`，空格子不写，格子里的换行换成空格；隐藏的行标「（隐藏的行）」。最上面一行写这张表的范围、表头行、合并的格子（「只改左上角那格」）。
@@ -179,8 +188,8 @@ tools::Toolkit                                      // 实现 engine_core::call:
   - 新拼的：1904 年起算；隐藏的表和行；设了保护的表；数组公式；行内字符串；布尔和错误；带注音的字符串；图表页；带图表、表格对象、批注、透视表、扩展条件格式的表（只放标记）；数据验证、超链接、筛选；整份要全量重算的；没存结果的公式；`007` 和 18 位证件号；很长的格子；
   - CSV：UTF-8、带 BOM、UTF-16 LE / BE、GBK、Big5；逗号、制表符、分号；引号里有分隔符、换行、两个引号；第一行是没有分隔符的表题；`\r\n`；
   - 10 万行 × 10 列的大表：测试时现拼，不提交。
-- **借 Excel 转的固定样本**（提交进 `samples/fixed/`）：.xls、.xlsb、.ods 纯 Rust 写不出来。Phase 1 用本机 Excel 把生成的 .xlsx 各另存一份，再加一份 Excel 自己存的 .xlsx。都是自己生成的，没有许可证问题；来源写进 `samples/README.md`。
-- **真实文件**（只在本机 `local/`，不进 Git）：站主给的副本，见 `HANDOFF.md`「等你」。批量核对标 `#[ignore]`，用环境变量 `ENGINE_EXCEL_REAL=<目录>` 指过去，手动跑：每份读一遍 `outline`、每张表读完、和 calamine 逐格对值；v0.3 起每份做几处改动再核对。
+- **借 Excel 转的固定样本**（提交进 `samples/fixed/`）：.xls、.xlsb 纯 Rust 写不出来。Phase 1 用本机 Excel（`scripts/fixed-samples.sh`）把生成的 .xlsx 各另存成 Excel 存的 .xlsx、.xls、.xlsb、.ods，再加一份加了打开密码的。都是自己生成的，没有许可证问题；来源写进 `samples/README.md`。
+- **真实文件**（只在本机 `local/`，不进 Git）：站主给的副本，见 `HANDOFF.md`「等你」；另有站主同意下载的公开测试文件约 40 份（来源、许可在 `local/SOURCES.md`，`docs/decisions/0002`）。批量核对标 `#[ignore]`，用环境变量 `ENGINE_EXCEL_REAL=<目录>` 指过去，手动跑：每份读一遍 `outline`、每张表读完、和 calamine 逐格对值；v0.3 起每份做几处改动再核对。
 
 ## 10. Mac 专属和云端
 
@@ -198,6 +207,6 @@ tools::Toolkit                                      // 实现 engine_core::call:
 - **.xlsm 能不能改**（v0.3 定）：宏的部件原字节保留、从不执行；倾向能改。
 - Numbers 怎么读（v0.2 Phase 4）。
 - 按词找的单元：一格（engine-core 现在的规矩）还是一行（「房租 3000」这种跨格的查法），Phase 5 用真实表格看。
-- 表头的猜法（Phase 2，用真实表格校）。
+- ~~表头的猜法~~：Phase 2 定了（`docs/decisions/0002`），真实文件上看过。
 - 大表要不要流式读（Phase 3 量过再定）。
 - CSV 的编码识别和 engine-txt 共用一份：请 engine-core 收一个 `decode`，或各写一份照同一套测试（Phase 4 前和 engine-txt 一起定）。
