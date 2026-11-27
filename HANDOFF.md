@@ -2,6 +2,8 @@
 
 更新：2026-11-27 · v0.2.0 Phase 1–2 · 本机 Claude（站主让本机 Claude 直接做，没经 Codex）
 
+> 准则更新（2026-11-27）：`CLAUDE.md`「二」末尾加了「改用到的引擎」（总仓库 `docs/decisions/0009`）。用到别的引擎就能直接改它、照它的规矩提交和打 tag，动之前读它的 `CLAUDE.md`；改它已有的接口先问站主。
+
 ## 现在在哪
 
 v0.2.0「读与查」的 Phase 1（骨架、样本与对照）、Phase 2（读 .xlsx）做完，两笔 commit，没打 tag（Phase 6 收尾才发）。能用的接口：`Book::open`、`Book::outline`、`Book::sheet`、每张表的行和格子、`Sheet::line`（带地址的读法）、表头的猜法、`verify::against_calamine`。下一步 Phase 3「读与查」。
