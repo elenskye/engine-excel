@@ -1,10 +1,25 @@
 [package]
 name = "engine-excel"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Pith、Pomelo 共用的表格引擎：读、查、找、改单元格和行、新建表；公式交给 Excel 重算"
 license = "UNLICENSED"
 publish = false
 
+[features]
+# 代码生成的样本（src/samples.rs），测试和 examples/make_samples 用
+samples = []
+
 [dependencies]
+calamine = "^0.38.0"
+chardetng = "^0.1.17"
+encoding_rs = "^0.8.44"
+quick-xml = "^0.42.0"
+serde = { version = "^1.0.229", features = ["derive"] }
+serde_json = "^1.0.154"
+zip = { version = "^9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[example]]
+name = "make_samples"
+required-features = ["samples"]
