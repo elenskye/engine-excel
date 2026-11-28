@@ -259,6 +259,13 @@ fn conditions() {
     assert_eq!(rows(vec![cond(None, Op::Contains, "网")]), [7]);
     assert_eq!(rows(vec![cond(Some("项目"), Op::Eq, "房租")]), [4]);
     assert_eq!(rows(vec![cond(None, Op::Eq, "押一付三")]), [4]);
+    // 文字比的是归一化后的（engine-core）：简繁、全角半角、前后空白，列名也是
+    assert_eq!(rows(vec![cond(None, Op::Contains, "網費")]), [7]);
+    assert_eq!(rows(vec![cond(Some("項目"), Op::Eq, " 房租 ")]), [4]);
+    assert_eq!(
+        rows(vec![cond(Some("项目"), Op::Ne, "電話")]),
+        [1, 3, 4, 5, 6, 7, 9]
+    );
     // 空的、不是空的；几个条件都要满足
     assert_eq!(
         rows(vec![cond(Some("备注"), Op::Empty, "")]),

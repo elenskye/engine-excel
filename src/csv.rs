@@ -70,7 +70,7 @@ impl Csv {
             if let Some(c) = cancel
                 && let Err(e) = c.check()
             {
-                err = Some(e);
+                err = Some(Error::from(e));
                 return Flow::Stop;
             }
             let cells: Vec<Cell> = fields

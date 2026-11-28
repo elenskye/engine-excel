@@ -256,14 +256,14 @@ pub(crate) fn parse_rows(spec: Option<&str>) -> Result<(u32, Option<u32>)> {
     }
 }
 
-/// 表头里找列名：先精确，再不管大小写和空白。
+/// 表头里找列名：先精确，再比归一化后的（大小写、空白、全角半角、简繁）。
 fn by_header(item: &str, header: &[(u32, String)]) -> Option<u32> {
     header
         .iter()
         .find(|(_, h)| h == item)
         .or_else(|| {
-            let want = name(item).to_lowercase();
-            header.iter().find(|(_, h)| h.to_lowercase() == want)
+            let want = folded(item);
+            header.iter().find(|(_, h)| folded(h) == want)
         })
         .map(|(c, _)| *c)
 }
@@ -401,10 +401,16 @@ fn compare(cell: Num, want: Num) -> Option<Ordering> {
     }
 }
 
+/// 文字比较用的样子：engine-core 的归一化（大小写、全角半角、简繁、弯直引号、多余空白）。
+fn folded(s: &str) -> String {
+    engine_core::find::normalize(s).text
+}
+
 /// 解好列号的条件。
 struct Test {
     col: Option<u32>,
     op: Op,
+    /// 条件里的值归一化后的样子。
     text: String,
     num: Option<Num>,
     /// 写给模型的样子：`B 金额 > 100`。
@@ -445,7 +451,7 @@ impl Test {
         Ok(Test {
             col,
             op: c.op,
-            text: c.value.trim().to_lowercase(),
+            text: folded(&c.value),
             num: text_num(&c.value),
             label,
         })
@@ -457,22 +463,22 @@ impl Test {
         match self.op {
             Op::Empty => empty,
             Op::NotEmpty => !empty,
-            Op::Contains => shown.to_lowercase().contains(&self.text),
+            Op::Contains => folded(&shown).contains(&self.text),
             op => {
                 if empty {
                     return op == Op::Ne;
                 }
                 let ord = match (cell.and_then(|c| cell_num(&c.value)), self.num) {
                     (Some(a), Some(b)) => compare(a, b),
-                    // 文字对文字：= 和 != 不分大小写比，>、< 照字的先后
-                    (None, None) => Some(shown.trim().to_lowercase().cmp(&self.text)),
+                    // 文字对文字：比归一化后的（不分大小写、全角半角、简繁），>、< 照字的先后
+                    (None, None) => Some(folded(&shown).cmp(&self.text)),
                     _ => None,
                 };
                 match (op, ord) {
                     (Op::Eq, Some(o)) => o == Ordering::Equal,
-                    (Op::Eq, None) => shown.trim().to_lowercase() == self.text,
+                    (Op::Eq, None) => folded(&shown) == self.text,
                     (Op::Ne, Some(o)) => o != Ordering::Equal,
-                    (Op::Ne, None) => shown.trim().to_lowercase() != self.text,
+                    (Op::Ne, None) => folded(&shown) != self.text,
                     (Op::Gt, Some(o)) => o == Ordering::Greater,
                     (Op::Ge, Some(o)) => o != Ordering::Less,
                     (Op::Lt, Some(o)) => o == Ordering::Less,
@@ -571,7 +577,11 @@ fn range_text(from: u32, to: Option<u32>) -> String {
 
 impl Book {
     /// 表头：给了 `header_row` 就用它，不然从前 10 行有内容的里猜。只读到表头那里就停。
-    fn header_of(&self, idx: usize, given: Option<u32>) -> Result<(Option<u32>, Header)> {
+    pub(crate) fn header_of(
+        &self,
+        idx: usize,
+        given: Option<u32>,
+    ) -> Result<(Option<u32>, Header)> {
         if let Some(h) = given {
             if !(1..=MAX_ROW).contains(&h) {
                 return Err(Error::BadAddress {

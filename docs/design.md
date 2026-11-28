@@ -30,9 +30,9 @@
 
 | 工具 | 版本 | 做什么 | 主要参数 | 结果 | 影响 |
 | --- | --- | --- | --- | --- | --- |
-| `excel_outline` | v0.2 | 一份表格的概况 | `file`、`header_row` | 每张表：名字、用到第几行第几列、有内容的行数、隐藏的、设了保护的、合并的格子、猜的表头行和列名、不能改的地方（图表、表格对象、批注、透视表、扩展的条件格式）、图表页；整份是不是「结果待 Excel 重算」 | 只读 |
+| `excel_outline` | v0.2 | 一份表格的概况 | `file`、`encoding`（只对 CSV，三个读的工具都有） | 每张表：名字、用到第几行第几列、有内容的行数、隐藏的、设了保护的、合并的格子、猜的表头行和列名、不能改的地方（图表、表格对象、批注、透视表、扩展的条件格式）、图表页；整份是不是「结果待 Excel 重算」 | 只读 |
 | `excel_read` | v0.2 | 按行读一张表，或按条件查大表 | `file`、`sheet`、`rows`（`"3-200"`）、`columns`（`"A-E"` 或列名）、`where`（条件，见 §5）、`view`（`cells` 带地址 / `table` Markdown 表格）、`limit`（默认 200 行，上限 1000）、`max_chars`（默认 20000，上限 100000）、`header_row` | §3 的写法；太长就截在行边上，`next` 给接着读的参数 | 只读 |
-| `excel_find` | v0.2 | 找一个词或一句话 | `file`、`query`、`sheets`、`range`（`"A1:F200"`）、`within`（`values` 默认 / `formulas` / `both`）、`max_hits`、`context` | engine-core 的 `Found<ExcelLoc>`；每处写成「表「预算」B3（金额 · 房租）」 | 只读 |
+| `excel_find` | v0.2 | 找一个词或一句话 | `file`、`query`、`sheets`、`range`（`"A1:F200"`）、`within`（`values` 默认 / `formulas` / `both`）、`max_hits`、`context`、`header_row` | engine-core 的 `Found<ExcelLoc>`；每处写成「表「预算」B3（金额 · 房租）」 | 只读 |
 | `excel_edit` | v0.3 | 改格子、在某行后加行、删行 | `file`、`changes`（`sheet`、`cell`、`value`）、`add_rows`（`sheet`、`after`、`rows`）、`delete_rows`（`sheet`、`rows`）、`check_only`（默认 `false`） | 每处的前后对照、拒绝的和原因、提醒（比如合计的范围会扩进新行）、原文件的 SHA-256；不是 `check_only` 时附新文件的字节 | 新字节 |
 | `excel_create` | v0.3 | 新建一个工作簿 | `name`、`sheets`（`name`、`rows`，第一行是表头） | 新文件的字节 + 预览 | 新字节 |
 | `excel_sheet` | v0.6 | 增删、改名、挪动工作表 | `file`、`add`、`delete`、`rename`、`move` | 新文件的字节 + 改了什么 | 新字节 |
@@ -54,7 +54,7 @@
 | `no_column` | 条件里的列名、列字母找不到 | 照提示里的表头重写，或改 `header_row` |
 | `unknown_encoding` | 认不出 CSV 的编码 | 用 `encoding` 参数指定，如 `gbk`、`big5` |
 | `web_page` | 其实是网页（HTML、存成网页的 .mht），常被网站存成 .xls | 用读网页的工具，或请用户在 Excel 里另存成 .xlsx |
-| `read_only_format` | 要改 .xls、.xlsb、.ods、Numbers（CSV 能不能改见 §11） | 请用户另存成 .xlsx |
+| `read_only_format` | 要改 .xls、.xlsb、.ods、Numbers、Excel 2003 XML（CSV 在 v0.3 能改，`docs/decisions/0005`） | 请用户另存成 .xlsx |
 | `protected` | 表设了保护 | 请用户在 Excel 里取消保护 |
 | `merged` | 格子合并在别的格子里，或行在合并的格子中间 | 改左上角那格 / 换个位置加行 |
 | `array_formula` | 格子是数组公式，或在数组公式的范围里 | 请用户在 Excel 里改 |
@@ -83,6 +83,9 @@ book.grid("预算")?;                   // Grid { first_col, last_col, header_ro
 book.text()?;                         // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子；CSV 不写表名）
 book.csv;                             // Option<CsvInfo { encoding, delimiter, newline }>（Phase 4）
 numbers::installed();                 // 这台 Mac 装没装 Numbers（Phase 4；.numbers 由 Book::open 借它导出）
+book.find(&Query::new("房租"), &FindScope { sheets, range, within, header_row })?;
+                                      // Found<ExcelLoc>（Phase 5，§4、docs/decisions/0005）
+tools::toolkit() / toolkit_with(limits);   // engine-core 的 Toolkit<Limits>：excel_outline、excel_read、excel_find（Phase 5）
 book.sheet("预算 表")?;               // 整张读进来：Sheet { rows: Vec<Row { row, hidden, cells }>, merged, arrays, … }
 row.line();                           // cells 视图的一行：3：A=房租 | B=3000 | D==B3*2（结果 6000）
 verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐格比值和公式
@@ -91,19 +94,17 @@ verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐
 后面的 Phase 要加的（草案）：
 
 ```rust
-book.find(&query, &FindScope { sheets, range, within })?;              // Found<ExcelLoc>（Phase 5）
 edit::plan(&book, &[Op]) -> Vec<Result<Planned, Refused>>;            // 每处的前后对照（v0.3）
 edit::apply(&bytes, &[Op])?;                        // (Vec<u8>, Report)，写出前用 calamine 核对（v0.3）
 create::xlsx(&[NewSheet])?;                         // Vec<u8>（v0.3）
 verify::compare(&before, &after, &[Op])?;           // Vec<Problem>（v0.3）
-tools::Toolkit                                      // 实现 engine_core::call::Toolkit（Phase 5）
 ```
 
 - `Value = Empty | Text | Number | Date { serial, time_only } | Percent | Bool | Error`：日期一律是 1900 年起算的序号（1904 年起算的已换算）。`Cell::display()` 是值的样子，`Cell::text()` 是带公式的写法（§3）。
 - 读的结构只为读，不留原 XML；v0.3 改文件另走一套保原样的读法（`docs/decisions/0002`）。
 - `Op` 照 Pomelo：`Cell { sheet, cell, value }`、`AddRows { sheet, after, rows }`、`DeleteRow { sheet, row }`，能序列化（App 存在卡片里，用户勾选后原样交回 `apply`）。
 - `Toolkit` 的构造参数（App 交一次）：文件大小上限（默认 50 MB，照 Pomelo）、每个部件解压后的上限（默认 500 MB，防压缩炸弹），就是 `Limits`。
-- `Error` 枚举，中文 `Display`，`kind()` 是种类名，Phase 5 映射到 engine-core 的 `ToolError`。
+- `Error` 枚举，中文 `Display`，`kind()` 是种类名；工具包里映射成 engine-core 的 `ToolError`（说明用 `Display`，建议照清单）。`Cancel` 是 engine-core 的。
 
 ## 3. 读法
 
@@ -132,13 +133,16 @@ tools::Toolkit                                      // 实现 engine_core::call:
 
 ## 4. 位置和 find
 
-- `ExcelLoc { sheet, cell, row, col, header, row_label, within }`：
+v0.2 Phase 5 定的，细节和原因见 `docs/decisions/0005`。
+
+- `ExcelLoc { sheet, cell, row, col, header, row_label, within, hidden, label }`：
   - `cell` 是 `B3` 这样的地址，`row`、`col` 是数字（从 1 起）；
-  - `header` 是表头行里同一列的字，`row_label` 是这一行最左边的文字格，都可能没有；
-  - `within` 是 `Value` 或 `Formula`（在公式文字里找到的）。
-- 给模型的写法：「表「预算 表」B3（金额 · 房租）」；只有一张表时省掉表名；CSV 写「第 3 行 B 列（金额）」。
-- find 的单元是一格：按格取显示的文字（§3 的样子，日期、百分比都按显示的找），`within = formulas` 时取公式文字，交给 engine-core 的 `Finder`。整句找不到时按词找，几个词要在同一格里（engine-core 的规矩；要不要放宽成同一行见 §11）。
-- 范围参数：`sheets`（不填就找所有表，隐藏的表也找、标出来）、`range`（只在这个区域里找）。按表、按行的顺序交命中，`Cancel` 逐行检查。
+  - `header` 是表头行里同一列的字（表头照 `excel_read` 的猜法，`header_row` 能改），`row_label` 是这一行最左边的文字格，都可能没有；
+  - `within` 是 `value` 或 `formula`（在公式文字里找到的）；`hidden` 是 `sheet` / `row` / `column`。
+- 给模型的写法（`label`）：「表「预算 表」B3（金额 · 房租）」，按需加「表头」「在公式里」「隐藏的行」；只有一张表时省掉表名；CSV 写「第 3 行 B 列（金额）」。
+- **单元是一行**（站主 2026-11-28 定）：一行的格子用一个私用区的字隔开交给 engine-core 的 `Finder`。整句只在一格里（跨不了格）；整句找不到时按词找，几个词在同一行就算（「房租 3000」），每个词落回自己那一格。前后文取同一行里的，格子之间写成 ` | `。
+- 找什么：按格取显示的文字（§3 的样子，日期、百分比都按显示的找，公式格找结果）；`within = formulas` 时取公式文字（`=SUM(B4:B8)`），`both` 两样都找。
+- 范围参数：`sheets`（不填就找所有表，隐藏的表也找、标出来）、`range`（只在这个区域里找）。按表、按行、按列的顺序交命中，`Cancel` 逐行检查。
 
 ## 5. 大表按需查
 
@@ -146,7 +150,7 @@ tools::Toolkit                                      // 实现 engine_core::call:
 - `where` 是几个条件，都要满足：`{ column, op, value }`。
   - `column` 写列名（表头里的字）或列字母；不写就是这一行的任何一格（只能配 `contains`、`=`）。
   - `op` 是 `=`、`!=`、`>`、`>=`、`<`、`<=`、`contains`、`empty`、`not_empty`。
-  - 比较时数字按数字比，日期按日期比（`value` 写 `2026-10-01`，不带时间的只比到天），百分比写 `12.5%`（不带 `%` 的按显示的数比）。文字的 `=` 和 `contains` 用 engine-core 的归一化（大小写、全角半角、简繁），Phase 5 之前先只比小写。条件写错报 `bad_condition`。
+  - 比较时数字按数字比，日期按日期比（`value` 写 `2026-10-01`，不带时间的只比到天），百分比写 `12.5%`（不带 `%` 的按显示的数比）。文字的 `=`、`!=`、`contains` 和文字对文字的大小比较用 engine-core 的归一化（大小写、全角半角、简繁、弯直引号；Phase 5 起），列名精确找不到时也比归一化后的。条件写错报 `bad_condition`。
   - 要「或」就分两次查。
 - 结果最多 `limit` 行、`max_chars` 字，截在行边上，`next` 给 `rows` 接着从哪行起；按条件查时另报一共有几行符合（没给条件、读满就停的不数）。
 - 流式读（`docs/decisions/0003`）：按行号读到范围的最后一行就停，前面的行只略读；按条件查读到范围的尽头、只留符合的行。
@@ -211,10 +215,10 @@ v0.2 Phase 4 定的，细节和原因见 `docs/decisions/0004`。
 
 ## 11. 还没定的
 
-- **CSV 要不要能改**（v0.3 开工前问站主）：问卷的范围里只写了「CSV」。推荐 v0.3 顺带：改格子、增删行，原来的编码、分隔符、换行、引号写法照旧。
+- ~~CSV 要不要能改~~：站主 2026-11-28 定，v0.3 顺带：改格子、增删行，原来的编码、分隔符、换行、引号写法照旧（`docs/decisions/0005`）。
 - **.xlsm 能不能改**（v0.3 定）：宏的部件原字节保留、从不执行；倾向能改。
 - ~~Numbers 怎么读~~：Phase 4 定了，借本机 Numbers 导出（`docs/decisions/0004`）。
-- 按词找的单元：一格（engine-core 现在的规矩）还是一行（「房租 3000」这种跨格的查法），Phase 5 用真实表格看。
+- ~~按词找的单元~~：站主 2026-11-28 定，一行（`docs/decisions/0005`）。
 - ~~表头的猜法~~：Phase 2 定了（`docs/decisions/0002`），真实文件上看过。
 - ~~大表要不要流式读~~：Phase 3 定了，流式读（`docs/decisions/0003`）。
 - ~~CSV 的编码识别和 engine-txt 共用一份~~：Phase 4 定了，收进 engine-core v0.3.0（feature `encoding`）。

@@ -1,30 +1,9 @@
-//! 取消：可克隆、跨线程。和 engine-pdf 的一样；Phase 5 接 engine-core 后改用它的，接口不变。
+//! 取消：engine-core 的 `Cancel`（可克隆、跨线程）。`Cancelled` 经 `?` 换成 `Error::Cancelled`。
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+pub use engine_core::{Cancel, Cancelled};
 
-#[derive(Debug, Clone, Default)]
-pub struct Cancel(Arc<AtomicBool>);
-
-impl Cancel {
-    pub fn new() -> Cancel {
-        Cancel::default()
-    }
-
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-
-    /// 取消了就交 `Error::Cancelled`。
-    pub fn check(&self) -> crate::Result<()> {
-        if self.is_cancelled() {
-            Err(crate::Error::Cancelled)
-        } else {
-            Ok(())
-        }
+impl From<Cancelled> for crate::Error {
+    fn from(_: Cancelled) -> crate::Error {
+        crate::Error::Cancelled
     }
 }

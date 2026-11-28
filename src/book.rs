@@ -413,7 +413,7 @@ impl Book {
 
     pub(crate) fn check(&self) -> Result<()> {
         match &self.cancel {
-            Some(c) => c.check(),
+            Some(c) => Ok(c.check()?),
             None => Ok(()),
         }
     }
