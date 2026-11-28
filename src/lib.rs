@@ -1,17 +1,22 @@
 //! engine-excel：Pith、Pomelo 共用的表格引擎。
 //!
-//! v0.2 读 .xlsx（`Book::open`、`Book::outline`、每张表的行和格子）；读与查、CSV、旧格式、工具包和 find 在后面的
+//! v0.2 读与查：`Book::open` 只读工作簿，格子要用时流式读；`Book::outline` 概况，`Book::read` 按行号、按条件查，
+//! `Book::grid`、`Book::text` 整张表的文字，`Book::sheet` 整张表读进来。CSV、旧格式、工具包和 find 在后面的
 //! Phase。设计见 `docs/design.md`，版本见 `ROADMAP.md`。
 //!
 //! ```no_run
 //! # fn main() -> engine_excel::Result<()> {
+//! use engine_excel::{Book, Cond, Op, Open, Read};
 //! let bytes = std::fs::read("预算.xlsx").unwrap();
-//! let book = engine_excel::Book::open(&bytes, &engine_excel::Open::new("预算.xlsx"))?;
-//! println!("{}", book.outline().text());
-//! let sheet = book.sheet("预算 表")?;
-//! for row in &sheet.rows {
-//!     println!("{}", sheet.line(row)); // 3：A=房租 | B=3000 | C=2026-10-01 | D==B3*2（结果 6000）
-//! }
+//! let book = Book::open(&bytes, &Open::new("预算.xlsx"))?;
+//! println!("{}", book.outline()?.text());
+//! let rows = book.read(&Read {
+//!     sheet: "预算 表".into(),
+//!     rows: Some("3-200".into()),
+//!     filter: vec![Cond { column: Some("金额".into()), op: Op::Gt, value: "1000".into() }],
+//!     ..Read::default()
+//! })?;
+//! println!("{}", rows.text); // 3：A=房租 | B=3000 | C=2026-10-01 | D==B3*2（结果 6000）……
 //! # Ok(())
 //! # }
 //! ```
@@ -21,8 +26,10 @@ mod book;
 mod cancel;
 mod error;
 mod formula;
+mod read;
 #[cfg(feature = "samples")]
 pub mod samples;
+mod scan;
 mod sniff;
 mod value;
 pub mod verify;
@@ -30,12 +37,13 @@ mod xlsx;
 
 pub use addr::Area;
 pub use book::{
-    Book, Fixed, Limits, Open, Outline, Row, Sheet, SheetKind, SheetOutline, Visibility,
+    Book, Fixed, Limits, Open, Outline, Row, Sheet, SheetInfo, SheetKind, SheetOutline, Visibility,
 };
 pub use cancel::Cancel;
 pub use error::{Error, Result};
+pub use read::{Cond, Grid, GridRow, Op, Read, Rows, View};
 pub use sniff::{Format, sniff};
-pub use value::{Cell, Value, date_text, number_text, parse_date};
+pub use value::{Cell, OFFSET_1904, Value, date_text, number_text, parse_date};
 
 /// 引擎版本，和 `Cargo.toml` 一致。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

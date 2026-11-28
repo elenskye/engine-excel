@@ -20,6 +20,8 @@ pub enum Error {
     BadAddress { text: String },
     /// 条件里的列名、列字母找不到；`have` 是表头里的列名。
     NoColumn { name: String, have: Vec<String> },
+    /// 条件写得不对（比如 `>` 没写哪一列、没写和什么比）；`text` 说哪里不对。
+    BadCondition { text: String },
     /// 认不出 CSV 的编码。
     UnknownEncoding,
     /// 要读 Numbers 文件，但这台 Mac 没装 Numbers。
@@ -41,6 +43,7 @@ impl Error {
             Error::NoSheet { .. } => "no_sheet",
             Error::BadAddress { .. } => "bad_address",
             Error::NoColumn { .. } => "no_column",
+            Error::BadCondition { .. } => "bad_condition",
             Error::UnknownEncoding => "unknown_encoding",
             Error::NumbersMissing => "numbers_missing",
             Error::Unsupported { .. } => "unsupported",
@@ -76,6 +79,7 @@ impl fmt::Display for Error {
                     write!(f, "没有「{name}」这一列（表头有：{}）", have.join("、"))
                 }
             }
+            Error::BadCondition { text } => write!(f, "条件写得不对：{text}"),
             Error::UnknownEncoding => {
                 write!(f, "认不出 CSV 的文字编码，请指定编码（如 gbk、big5）")
             }

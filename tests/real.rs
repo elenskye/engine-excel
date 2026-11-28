@@ -4,12 +4,16 @@
 //! ENGINE_EXCEL_REAL=local cargo test --release --features samples --test real -- --ignored --nocapture
 //! ```
 //!
-//! 每份：认格式、读进来、`outline`、每张表和 calamine 逐格对。报告写进 `local/real-report.txt`。
-//! .xls、.xlsb、.ods、CSV、Numbers 在 v0.2 Phase 4 之前只记「还不支持」。
+//! 每份：认格式、读进来、`outline`、每张表和 calamine 逐格对；流式读（开头、中间、最后几行）和整张读一样；
+//! `grid`、`text` 和 Pomelo `read_table`、Pith `sheet_text` 的旧输出逐格比（差别按 DIFF.md 归类）。报告写进
+//! `local/real-report.txt`。
 #![cfg(feature = "samples")]
 
+mod common;
+
 use engine_excel::verify::against_calamine;
-use engine_excel::{Book, Open};
+use engine_excel::{Book, Open, Read, SheetKind};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -47,6 +51,7 @@ fn real_copies() {
     let root = PathBuf::from(std::env::var("ENGINE_EXCEL_REAL").expect("ENGINE_EXCEL_REAL=<目录>"));
     let mut report = String::new();
     let (mut read, mut refused, mut problems, mut pomelo_lines) = (0, 0, 0, 0);
+    let (mut stream_bad, mut kinds, mut odd) = (0, BTreeMap::new(), 0usize);
     for path in real_files(&root) {
         let rel = path
             .strip_prefix(&root)
@@ -66,8 +71,10 @@ fn real_copies() {
             }
             Ok(Ok(book)) => {
                 read += 1;
-                let cells: usize = book
-                    .sheets
+                let sheets: Vec<engine_excel::Sheet> = (0..book.sheets.len())
+                    .map(|i| book.sheet_at(i).unwrap())
+                    .collect();
+                let cells: usize = sheets
                     .iter()
                     .flat_map(|s| &s.rows)
                     .map(|r| r.cells.len())
@@ -75,13 +82,13 @@ fn real_copies() {
                 report.push_str(&format!(
                     "\n## {rel}（{} 格，{ms} ms）\n{}\n",
                     cells,
-                    book.outline().text()
+                    book.outline().unwrap().text()
                 ));
                 // 和 Pomelo 的旧读法逐行比（对照由 tests/baseline.rs 的 old_code_on_real_copies 先写好）
                 let saved = root.join("baseline").join(format!("{rel}.txt"));
                 if let Ok(saved) = std::fs::read_to_string(&saved) {
                     let mut differ = vec![];
-                    for sheet in &book.sheets {
+                    for sheet in &sheets {
                         let title = format!("## pomelo excel.rs · read_rows「{}」\n", sheet.name);
                         let Some(at) = saved.find(&title) else {
                             continue;
@@ -89,7 +96,7 @@ fn real_copies() {
                         let body = &saved[at + title.len()..];
                         let body = &body[..body.find("\n## ").unwrap_or(body.len())];
                         let theirs: Vec<&str> = body.lines().filter(|l| !l.is_empty()).collect();
-                        let ours: Vec<String> = sheet.rows.iter().map(|r| sheet.line(r)).collect();
+                        let ours: Vec<String> = sheet.rows.iter().map(|r| r.line()).collect();
                         for (i, line) in ours.iter().enumerate() {
                             if theirs.get(i) != Some(&line.as_str()) {
                                 differ.push(format!(
@@ -119,6 +126,90 @@ fn real_copies() {
                             .push_str(&format!("……和 Pomelo 不同的还有 {} 行\n", differ.len() - 5));
                     }
                 }
+                // 流式读：开头、中间、最后几行，和整张读进来的一样；outline 的数对得上
+                let outline = book.outline().unwrap();
+                for (i, s) in sheets.iter().enumerate() {
+                    let o = &outline.sheets[i];
+                    if (o.rows, o.last_row, o.header_row)
+                        != (s.rows_with_content(), s.last_row(), s.header_row())
+                    {
+                        stream_bad += 1;
+                        report.push_str(&format!("outline 和整张读不一样：「{}」\n", s.name));
+                    }
+                    if s.kind == SheetKind::Chart || s.rows.is_empty() {
+                        continue;
+                    }
+                    let n = s.rows.len();
+                    for k in [0, n / 2, n.saturating_sub(5)] {
+                        let want = &s.rows[k..(k + 5).min(n)];
+                        let got = book
+                            .read(&Read {
+                                sheet: s.name.clone(),
+                                rows: Some(format!("{}-{}", want[0].row, want.last().unwrap().row)),
+                                limit: Some(1000),
+                                max_chars: Some(100_000),
+                                ..Read::default()
+                            })
+                            .unwrap();
+                        if got.rows != want {
+                            stream_bad += 1;
+                            report.push_str(&format!(
+                                "流式读和整张读不一样：「{}」第 {} 行起\n",
+                                s.name, want[0].row
+                            ));
+                        }
+                    }
+                }
+                // grid、text 和旧代码逐格比
+                if let Ok(saved) =
+                    std::fs::read_to_string(root.join("baseline").join(format!("{rel}.txt")))
+                {
+                    let mut wrong = vec![];
+                    if let Some(body) = common::section(&saved, "pomelo office.rs · read_table")
+                        && !body.starts_with("错误")
+                    {
+                        for (name, theirs) in common::pomelo_tables(body) {
+                            if let Ok(g) = book.grid(&name) {
+                                let ours: Vec<Vec<String>> =
+                                    g.rows.iter().map(|r| r.cells.clone()).collect();
+                                common::compare_cells(
+                                    &format!("「{name}」read_table"),
+                                    &theirs,
+                                    &ours,
+                                    &mut kinds,
+                                    &mut wrong,
+                                );
+                            }
+                        }
+                    }
+                    if let Some(body) = common::section(&saved, "pith content.rs · sheet_text")
+                        && !body.starts_with("错误")
+                    {
+                        let theirs = common::tab_sheets(body);
+                        let ours = common::tab_sheets(&book.text().unwrap());
+                        for (name, t) in &theirs {
+                            match ours.iter().find(|(n, _)| n == name) {
+                                Some((_, o)) => common::compare_cells(
+                                    &format!("「{name}」sheet_text"),
+                                    t,
+                                    o,
+                                    &mut kinds,
+                                    &mut wrong,
+                                ),
+                                None => {
+                                    wrong.push(format!("「{name}」sheet_text：本引擎没有这张表"))
+                                }
+                            }
+                        }
+                    }
+                    odd += wrong.len();
+                    for w in wrong.iter().take(5) {
+                        report.push_str(&format!("和旧代码不同、归不了类：{w}\n"));
+                    }
+                    if wrong.len() > 5 {
+                        report.push_str(&format!("……归不了类的还有 {} 处\n", wrong.len() - 5));
+                    }
+                }
                 match against_calamine(&bytes, &book) {
                     Ok(list) => {
                         problems += list.len();
@@ -135,7 +226,8 @@ fn real_copies() {
         }
     }
     let summary = format!(
-        "读了 {read} 份，没读（报错或还不支持）{refused} 份，和 calamine 对不上 {problems} 处，和 Pomelo 的读法不同 {pomelo_lines} 行\n"
+        "读了 {read} 份，没读（报错或还不支持）{refused} 份，和 calamine 对不上 {problems} 处，和 Pomelo 的读法不同 {pomelo_lines} 行；\
+         流式读和整张读不一样 {stream_bad} 处；grid、text 和旧代码不同、归不了类 {odd} 处，归了类的 {kinds:?}\n"
     );
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("local/real-report.txt");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();

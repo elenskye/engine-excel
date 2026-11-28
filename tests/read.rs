@@ -9,6 +9,9 @@ use engine_excel::{
 };
 use std::path::Path;
 
+mod common;
+use common::{EXPECTED, section};
+
 fn open(bytes: &[u8]) -> Book {
     Book::open(bytes, &Open::new("样本.xlsx")).unwrap()
 }
@@ -26,7 +29,7 @@ fn text(s: &Sheet, at: &str) -> String {
 #[test]
 fn every_kind_of_cell() {
     let book = open(&samples::kinds_xlsx());
-    let s = book.sheet("").unwrap();
+    let s = &book.sheet("").unwrap();
     assert_eq!(value(s, "B3"), Value::Text("水电".into())); // 富文本拼起来
     assert_eq!(value(s, "B4"), Value::Text("東京".into())); // 注音不算
     assert_eq!(value(s, "B9"), Value::Number(1.234_567_890_123_456_7e19));
@@ -70,13 +73,13 @@ fn every_kind_of_cell() {
         ],
         ["1900-01-01", "1900-02-28", "1900-02-29", "1900-03-01"]
     );
-    assert_eq!(s.line(s.row(31).unwrap()), "31：A=带换行 | B=第一行 第二行");
+    assert_eq!(s.row(31).unwrap().line(), "31：A=带换行 | B=第一行 第二行");
 }
 
 #[test]
 fn how_sheets_look() {
     let book = open(&samples::structure_xlsx());
-    let data = book.sheet("数据").unwrap();
+    let data = &book.sheet("数据").unwrap();
     assert_eq!(
         (data.last_row(), data.last_col(), data.rows_with_content()),
         (9, 4, 8)
@@ -89,16 +92,13 @@ fn how_sheets_look() {
             .collect::<Vec<_>>(),
         ["项目", "金额", "日期", "备注"]
     );
-    assert_eq!(
-        data.row_label(data.row(4).unwrap()).as_deref(),
-        Some("房租")
-    );
+    assert_eq!(data.row(4).unwrap().label().as_deref(), Some("房租"));
     assert!(data.row(6).unwrap().hidden && data.col_hidden(4) && !data.col_hidden(3));
     assert_eq!(data.merged_into(3, 8), Some(Area::parse("C7:C8").unwrap()));
     assert_eq!(data.merged_into(3, 7), None); // 左上角那格自己
     assert_eq!(text(data, "C9"), "='Bob''s 表'!B2（结果 7）");
     assert_eq!(
-        data.line(data.row(6).unwrap()),
+        data.row(6).unwrap().line(),
         "6（隐藏的行）：A=隐藏的一行 | B=1"
     );
     let vis: Vec<Visibility> = book.sheets.iter().map(|s| s.visibility).collect();
@@ -122,7 +122,7 @@ fn how_sheets_look() {
         "{e}"
     );
     assert_eq!(book.sheet("").unwrap_err().kind(), "no_sheet");
-    let outline = book.outline();
+    let outline = book.outline().unwrap();
     assert_eq!(outline.sheets[0].header_row, Some(3));
     assert!(outline.text().contains("- 「数据」8 行，到第 9 行、D 列；表头第 3 行：A 项目 · B 金额 · C 日期 · D 备注；合并的格子 A1:D1、C7:C8（只改左上角那格）；隐藏的行 1 行；隐藏的列 D"), "{}", outline.text());
     assert!(
@@ -135,7 +135,9 @@ fn how_sheets_look() {
 #[test]
 fn what_keeps_rows_fixed() {
     let book = open(&samples::markers_xlsx());
-    let fixed: Vec<Vec<Fixed>> = book.sheets.iter().map(|s| s.fixed.clone()).collect();
+    let fixed: Vec<Vec<Fixed>> = (0..book.sheets.len())
+        .map(|i| book.sheet_at(i).unwrap().fixed)
+        .collect();
     assert_eq!(
         fixed,
         [
@@ -151,6 +153,7 @@ fn what_keeps_rows_fixed() {
     assert_eq!((chart.kind, chart.rows.len()), (SheetKind::Chart, 0));
     assert!(
         book.outline()
+            .unwrap()
             .text()
             .contains("- 「图表页」图表页，没有格子")
     );
@@ -160,7 +163,7 @@ fn what_keeps_rows_fixed() {
 fn dates_from_1904_and_a_full_recalc() {
     let book = open(&samples::date1904_xlsx());
     assert!(book.date1904);
-    let s = book.sheet("").unwrap();
+    let s = &book.sheet("").unwrap();
     assert_eq!(
         (text(s, "B2"), text(s, "B3"), text(s, "B4")),
         (
@@ -170,9 +173,16 @@ fn dates_from_1904_and_a_full_recalc() {
         )
     );
     let book = open(&samples::recalc_xlsx());
-    assert!(book.recalc && book.outline().text().contains("公式的结果都待 Excel 重算"));
+    assert!(
+        book.recalc
+            && book
+                .outline()
+                .unwrap()
+                .text()
+                .contains("公式的结果都待 Excel 重算")
+    );
     assert_eq!(
-        text(book.sheet("预算").unwrap(), "B4"),
+        text(&book.sheet("预算").unwrap(), "B4"),
         "=SUM(B2:B3)（结果待 Excel 重算）"
     );
 }
@@ -182,7 +192,7 @@ fn what_other_programs_write() {
     // x: 前缀、没有 r 的行和格子、绝对路径的关系、不在默认位置的共享字符串、t="d"、<v> 前后的空白
     let book = open(&samples::odd_xlsx());
     let s = book.sheet("别的程序").unwrap();
-    let lines: Vec<String> = s.rows.iter().map(|r| s.line(r)).collect();
+    let lines: Vec<String> = s.rows.iter().map(|r| r.line()).collect();
     assert_eq!(
         lines,
         [
@@ -220,7 +230,10 @@ fn what_cant_be_read() {
         "这份表格加了打开密码，请先去掉密码"
     );
     let empty = open(&samples::empty_xlsx());
-    assert!(empty.sheets[0].rows.is_empty() && empty.outline().text().contains("「Sheet1」空的"));
+    assert!(
+        empty.sheet("").unwrap().rows.is_empty()
+            && empty.outline().unwrap().text().contains("「Sheet1」空的")
+    );
 }
 
 #[test]
@@ -241,25 +254,37 @@ fn limits_and_cancel() {
         .unwrap_err(),
         Error::TooLarge { limit_mb: 0 }
     );
-    // 每个部件解压后的上限（防压缩炸弹）
+    // 每个部件解压后的上限（防压缩炸弹）：表的部件要读格子时才解压
     let part = Limits {
         max_part: 64 * 1024,
         ..Limits::default()
     };
-    assert_eq!(
-        Book::open(
-            &data,
-            &Open {
-                limits: part,
-                ..Open::new("a.xlsx")
-            }
-        )
-        .unwrap_err()
-        .kind(),
-        "too_large"
-    );
+    let book = Book::open(
+        &data,
+        &Open {
+            limits: part,
+            ..Open::new("a.xlsx")
+        },
+    )
+    .unwrap();
+    assert_eq!(book.sheet("").unwrap_err().kind(), "too_large");
+    assert_eq!(book.outline().unwrap_err().kind(), "too_large");
+    // 打开以后取消：之后的读、查都停
     let cancel = Cancel::new();
+    let book = Book::open(
+        &data,
+        &Open {
+            cancel: Some(&cancel),
+            ..Open::new("a.xlsx")
+        },
+    )
+    .unwrap();
     cancel.cancel();
+    assert_eq!(
+        book.read(&engine_excel::Read::default()).unwrap_err(),
+        Error::Cancelled
+    );
+    assert_eq!(book.text().unwrap_err(), Error::Cancelled);
     assert_eq!(
         Book::open(
             &data,
@@ -272,10 +297,8 @@ fn limits_and_cancel() {
         Error::Cancelled
     );
     let book = Book::open(&data, &Open::new("a.xlsx")).unwrap();
-    assert_eq!(
-        (book.sheets[0].last_row(), book.sheets[0].last_col()),
-        (3000, 5)
-    );
+    let s = book.sheet("").unwrap();
+    assert_eq!((s.last_row(), s.last_col()), (3000, 5));
 }
 
 #[test]
@@ -327,15 +350,6 @@ fn every_cell_matches_calamine() {
 
 // ---------- 和 Pomelo 的旧读法逐字段对（对照在 tests/fixtures/baseline/，差别写在那里的 DIFF.md） ----------
 
-/// 对照文件里一节的内容。
-fn section<'a>(saved: &'a str, title: &str) -> Option<&'a str> {
-    let start = saved.find(&format!("## {title}\n"))? + title.len() + 4;
-    let end = saved[start..]
-        .find("\n## ")
-        .map_or(saved.len(), |i| start + i);
-    Some(saved[start..end].trim_end_matches('\n'))
-}
-
 /// Pomelo `outline` 的一行：(表名, 有内容的行数, 到第几行, 到哪一列, 说明)。
 fn pomelo_outline_line(line: &str) -> (String, usize, u32, String, String) {
     let rest = line.strip_prefix("- 「").unwrap();
@@ -351,74 +365,6 @@ fn pomelo_outline_line(line: &str) -> (String, usize, u32, String, String) {
         notes.trim_matches(['（', '）']).into(),
     )
 }
-
-/// 和 Pomelo 不一样、而且是有意的（每条的原因见 DIFF.md）：(样本, 表, 行号, Pomelo 的, 本引擎的)。行号 0 是 outline。
-const EXPECTED: &[(&str, &str, u32, &str, &str)] = &[
-    (
-        "xlsx/kinds.xlsx",
-        "格子",
-        23,
-        "23：A=没存结果的公式 | B==SUM(B6:B7)",
-        "23：A=没存结果的公式 | B==SUM(B6:B7)（结果待 Excel 重算）",
-    ),
-    (
-        "xlsx/kinds.xlsx",
-        "格子",
-        32,
-        "32：A=序号 1（1900-01-01） | B=1899-12-31",
-        "32：A=序号 1（1900-01-01） | B=1900-01-01",
-    ),
-    (
-        "xlsx/kinds.xlsx",
-        "格子",
-        33,
-        "33：A=序号 59（1900-02-28） | B=1900-02-27",
-        "33：A=序号 59（1900-02-28） | B=1900-02-28",
-    ),
-    (
-        "xlsx/kinds.xlsx",
-        "格子",
-        34,
-        "34：A=序号 60（Excel 的 1900-02-29） | B=1900-02-28",
-        "34：A=序号 60（Excel 的 1900-02-29） | B=1900-02-29",
-    ),
-    (
-        "xlsx/date1904.xlsx",
-        "日期",
-        4,
-        "4：A=序号 0 | B=00:00",
-        "4：A=序号 0 | B=1904-01-01",
-    ),
-    (
-        "xlsx/recalc.xlsx",
-        "预算",
-        4,
-        "4：A=合计 | B==SUM(B2:B3)（结果 3120.5）",
-        "4：A=合计 | B==SUM(B2:B3)（结果待 Excel 重算）",
-    ),
-    (
-        "xlsx/odd.xlsx",
-        "别的程序",
-        0,
-        "别的程序 2 行，到第 5 行、C 列（）",
-        "别的程序 3 行，到第 5 行、C 列（）",
-    ),
-    ("xlsx/odd.xlsx", "别的程序", 1, "", "1：A=名字 | B=数量"),
-    (
-        "xlsx/odd.xlsx",
-        "别的程序",
-        2,
-        "2：B= 42 ",
-        "2：A=苹果 | B=42",
-    ),
-    (
-        "xlsx/odd.xlsx",
-        "别的程序",
-        5,
-        "5：B=2026-10-01T12:00:00 | C=跟在 B5 后面",
-        "5：B=2026-10-01 12:00 | C=跟在 B5 后面",
-    ),
-];
 
 #[test]
 fn same_as_pomelo_field_by_field() {
@@ -442,7 +388,7 @@ fn same_as_pomelo_field_by_field() {
             continue;
         };
         // outline：表名、有内容的行数、到第几行、到哪一列、隐藏、保护、不能增删行的原因
-        let ours = book.outline();
+        let ours = book.outline().unwrap();
         let theirs: Vec<_> = outline.lines().map(pomelo_outline_line).collect();
         let worksheets: Vec<_> = ours
             .sheets
@@ -490,11 +436,11 @@ fn same_as_pomelo_field_by_field() {
             }
         }
         // 带地址的读法：一行一行比
-        for sheet in book
-            .sheets
-            .iter()
-            .filter(|x| x.kind == SheetKind::Worksheet)
-        {
+        for (i, info) in book.sheets.iter().enumerate() {
+            if info.kind != SheetKind::Worksheet {
+                continue;
+            }
+            let sheet = book.sheet_at(i).unwrap();
             let theirs: Vec<&str> = section(
                 &saved,
                 &format!("pomelo excel.rs · read_rows「{}」", sheet.name),
@@ -503,7 +449,7 @@ fn same_as_pomelo_field_by_field() {
             .lines()
             .filter(|l| !l.is_empty())
             .collect();
-            let ours: Vec<String> = sheet.rows.iter().map(|r| sheet.line(r)).collect();
+            let ours: Vec<String> = sheet.rows.iter().map(|r| r.line()).collect();
             let row_of = |l: &str| {
                 l.split_once('：')
                     .and_then(|(n, _)| n.trim_end_matches("（隐藏的行）").parse::<u32>().ok())

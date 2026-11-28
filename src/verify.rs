@@ -38,11 +38,11 @@ pub fn against_calamine(bytes: &[u8], book: &Book) -> Result<Vec<Problem>> {
             part: "另一个读法",
         })?;
     let mut out = vec![];
-    for s in book
-        .sheets
-        .iter()
-        .filter(|s| s.kind == SheetKind::Worksheet)
-    {
+    for (idx, info) in book.sheets.iter().enumerate() {
+        if info.kind != SheetKind::Worksheet {
+            continue;
+        }
+        let s = book.sheet_at(idx)?;
         let problem = |cell: &str, ours: String, theirs: String| Problem {
             sheet: s.name.clone(),
             cell: cell.into(),

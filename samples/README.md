@@ -4,7 +4,7 @@
 
 ## 代码生成的（`src/samples.rs`，feature `samples`）
 
-`cargo run --features samples --example make_samples` 写到 `samples/out/`（不提交）；加 `--big` 再写一份 10 万行 × 10 列的大表。
+`cargo run --features samples --example make_samples` 写到 `samples/out/`（不提交）；加 `--big` 再写一份 10 万行 × 10 列的大表，`examples/measure.rs` 拿它量时间和内存（`docs/decisions/0003`）。
 
 | 样本 | 内容 |
 | --- | --- |

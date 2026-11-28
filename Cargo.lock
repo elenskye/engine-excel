@@ -130,6 +130,7 @@ dependencies = [
  "calamine",
  "chardetng",
  "encoding_rs",
+ "memchr",
  "quick-xml",
  "serde",
  "serde_json",

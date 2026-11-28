@@ -58,6 +58,7 @@
 | `merged` | 格子合并在别的格子里，或行在合并的格子中间 | 改左上角那格 / 换个位置加行 |
 | `array_formula` | 格子是数组公式，或在数组公式的范围里 | 请用户在 Excel 里改 |
 | `cant_move_rows` | 表里有图表或图片、表格对象、批注、透视表、扩展的条件格式，或公式跨了好几张表（`Sheet1:Sheet3!A1`）；要删的行有条件格式、数据验证或超链接 | 只改格子，或请用户在 Excel 里增删行 |
+| `bad_condition` | `where` 的条件写错：`>` 这类没写哪一列，或没写和什么比 | 照提示改条件 |
 | `bad_formula` | 括号、引号对不上，公式没写完，或用了会占好几格的函数（`FILTER`、`SORT`、`UNIQUE`…） | 改成普通公式 |
 | `circular` | 公式用到了自己 | 照现在读到的行号写；合计的范围会自己扩进新行 |
 | `verify_failed` | 写出后独立核对不过 | 不交文件；报告里写哪里不对 |
@@ -65,26 +66,27 @@
 
 ## 2. Rust 接口
 
-全部同步，纯 Rust 部分可以跨线程。v0.2 Phase 2 定下的部分（读 .xlsx）：
+全部同步，纯 Rust 部分可以跨线程。v0.2 Phase 2、3 定下的部分（读 .xlsx，流式，`docs/decisions/0003`）：
 
 ```rust
 let book = Book::open(&bytes, &Open::new("预算.xlsx"))?;
     // Open { name, encoding, limits: Limits { max_file, max_part }, cancel: Option<&Cancel> }
-    // 按内容认格式（sniff）；NotSpreadsheet / Damaged { part } / Locked / TooLarge 分开报
-book.outline();                       // Outline：每张表的大小、表头、合并、数组公式、隐藏、不能增删行的原因；.text() 给模型
-let sheet = book.sheet("预算 表")?;   // 先精确、再不分大小写；只有一张表时可以写 ""
-sheet.rows;                           // Vec<Row { row, hidden, cells: Vec<Cell { col, value, formula, stale }> }>，有内容的才留
-sheet.line(&row);                     // cells 视图的一行：3：A=房租 | B=3000 | D==B3*2（结果 6000）
-sheet.header_row(); sheet.header(r); sheet.row_label(&row); sheet.merged_into(col, row);
+    // 按内容认格式；只读工作簿、样式、共享字符串，格子要用时流式读。NotSpreadsheet / Damaged / Locked / TooLarge 分开报
+book.sheets;                          // Vec<SheetInfo { name, kind, visibility }>
+book.outline()?;                      // Outline：每张表读到尾、不留格子；.text() 给模型
+book.read(&Read { sheet, rows, columns, filter, view, limit, max_chars, header_row })?;
+    // Rows { rows, header_row, header, columns, matched, next, last_row, text }：读到要的最后一行就停
+book.grid("预算")?;                   // Grid { first_col, last_col, header_row, rows: Vec<GridRow { row, hidden, cells }> }
+                                      // .markdown_header()、.markdown_row(i)：和 table 视图同一套写法
+book.text()?;                         // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子）
+book.sheet("预算 表")?;               // 整张读进来：Sheet { rows: Vec<Row { row, hidden, cells }>, merged, arrays, … }
+row.line();                           // cells 视图的一行：3：A=房租 | B=3000 | D==B3*2（结果 6000）
 verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐格比值和公式
 ```
 
 后面的 Phase 要加的（草案）：
 
 ```rust
-book.read(&Read { sheet, rows, columns, filter, view, limit, max_chars, header_row })?;   // Rows + next（Phase 3）
-book.grid(sheet)?;                                  // 整张表的显示文字（知识库、Pith 的正文用，Phase 3）
-book.text();                                        // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子，Phase 3）
 book.find(&query, &FindScope { sheets, range, within })?;              // Found<ExcelLoc>（Phase 5）
 numbers::open(path)?;                               // macOS：借 Numbers 导出（Phase 4 定）
 edit::plan(&book, &[Op]) -> Vec<Result<Planned, Refused>>;            // 每处的前后对照（v0.3）
@@ -114,8 +116,8 @@ tools::Toolkit                                      // 实现 engine_core::call:
 | 公式 | `=B3*2（结果 6000）`；共享公式的子格由主格平移出自己的写法；`_xlfn.` 前缀去掉；结果是空字符串的写 `（结果为空）` |
 | 没存结果的公式，或整份带「打开时全量重算」（引擎写过、Excel 还没存过） | `=SUM(B3:B5)（结果待 Excel 重算）` |
 
-- `cells` 视图：`行号：列=值 | 列=值`，空格子不写，格子里的换行换成空格；隐藏的行标「（隐藏的行）」。最上面一行写这张表的范围、表头行、合并的格子（「只改左上角那格」）。
-- `table` 视图：表头 + Markdown 表格，每行前面是行号；格子压成一行、`|` 换成 `/`、超过 200 字截断（照 Pomelo `office.rs`）。
+- `cells` 视图：`行号：列=值 | 列=值`，空格子不写，格子里的换行换成空格；隐藏的行标「（隐藏的行）」。最上面几行写这张表：范围、列了几行、表头行和列名、和列出的行有交集的合并格（「只改左上角那格」）、数组公式、隐藏的列、保护和不能增删行的原因（写法见 `docs/decisions/0003`）。
+- `table` 视图：Markdown 表格，第一列是物理行号，表头写成 `B 金额`；格子只写值，压成一行、`|` 换成 `/`、超过 200 字截断（照 Pomelo `office.rs`）。
 - 不能改的地方读的时候先说：设了保护的表、合并的格子、数组公式；有图表、表格对象、批注、透视表、扩展条件格式的表只能改格子、不能增删行。
 
 要留意的（从两家的代码里看到的）：
@@ -139,12 +141,12 @@ tools::Toolkit                                      // 实现 engine_core::call:
 
 - `excel_read` 的 `rows` 给行号范围（物理行号），`columns` 只取这几列。行号永远是文件里的行号，和 `excel_find`、`excel_edit` 一套。
 - `where` 是几个条件，都要满足：`{ column, op, value }`。
-  - `column` 写列名（表头里的字）或列字母。
+  - `column` 写列名（表头里的字）或列字母；不写就是这一行的任何一格（只能配 `contains`、`=`）。
   - `op` 是 `=`、`!=`、`>`、`>=`、`<`、`<=`、`contains`、`empty`、`not_empty`。
-  - 比较时数字按数字比，日期按日期比（`value` 写 `2026-10-01`），百分比写 `12.5%`。文字的 `=` 和 `contains` 用 engine-core 的归一化（大小写、全角半角、简繁），Phase 5 之前先只比小写。
+  - 比较时数字按数字比，日期按日期比（`value` 写 `2026-10-01`，不带时间的只比到天），百分比写 `12.5%`（不带 `%` 的按显示的数比）。文字的 `=` 和 `contains` 用 engine-core 的归一化（大小写、全角半角、简繁），Phase 5 之前先只比小写。条件写错报 `bad_condition`。
   - 要「或」就分两次查。
-- 结果最多 `limit` 行、`max_chars` 字，截在行边上，`next` 给 `rows` 接着从哪行起；另报一共有几行符合。
-- v0.2 整张表读进内存（照 Pomelo）。Phase 3 用 10 万行 × 10 列的生成样本量时间和内存，不够再改成流式读，量过再定。
+- 结果最多 `limit` 行、`max_chars` 字，截在行边上，`next` 给 `rows` 接着从哪行起；按条件查时另报一共有几行符合（没给条件、读满就停的不数）。
+- 流式读（`docs/decisions/0003`）：按行号读到范围的最后一行就停，前面的行只略读；按条件查读到范围的尽头、只留符合的行。
 
 ## 6. CSV 和旧格式
 
@@ -208,5 +210,5 @@ tools::Toolkit                                      // 实现 engine_core::call:
 - Numbers 怎么读（v0.2 Phase 4）。
 - 按词找的单元：一格（engine-core 现在的规矩）还是一行（「房租 3000」这种跨格的查法），Phase 5 用真实表格看。
 - ~~表头的猜法~~：Phase 2 定了（`docs/decisions/0002`），真实文件上看过。
-- 大表要不要流式读（Phase 3 量过再定）。
+- ~~大表要不要流式读~~：Phase 3 定了，流式读（`docs/decisions/0003`）。
 - CSV 的编码识别和 engine-txt 共用一份：请 engine-core 收一个 `decode`，或各写一份照同一套测试（Phase 4 前和 engine-txt 一起定）。

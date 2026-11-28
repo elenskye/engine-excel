@@ -23,6 +23,22 @@
 
 样本上的差别逐条列在 `tests/read.rs` 的 `EXPECTED` 里；真实副本上（2026-11-27，17 份 .xlsx）只有上表的「`31001.0`」「`\r\n`」「很长的小数」三种，外加 Pomelo 打不开的 `WithChartSheet.xlsx`。
 
-## Pomelo `youzi/office.rs`、Pith `research/content.rs`
+## Pomelo `youzi/office.rs`、Pith `research/content.rs` 的表格部分（v0.2 Phase 3，读与查）
 
-表格部分（`read_table`、`table_query`、`sheet_text`）和 CSV（`parse_csv`、`csv_rows`、`decode`）在 v0.2 Phase 3、Phase 4 搬，差别到时写在这里。已经看到的：两家经 calamine 读的日期都是序号（`46296`），本引擎写成日期。
+`read_table`（知识库）↔ `Book::grid`，`table_query`（`pomelo_table` 的行）↔ `Book::read` 的 `table` 视图，`sheet_text` ↔ `Book::text`。逐格比（样本：`tests/query.rs` 的 `same_as_old_tables`；真实副本：`tests/real.rs`），不一样的格子都归进下面几类，归不了的算错。`read_rows` ↔ `read` 的 `cells` 视图逐行比，差别只有上一节那几条（`same_as_pomelo_read_rows`）。
+
+| 差别 | 旧代码 | 本引擎 | 为什么 |
+| --- | --- | --- | --- |
+| 日期 | 经 calamine 写序号：`46296` | `2026-10-01`、`06:00` | 读给人看的样子，和 Excel 一样 |
+| 百分比 | `0.125` | `12.5%` | 同上 |
+| 数字 | calamine 的写法：`0.30000000000000004` | `0.3`（§ Pomelo excel.rs 的规矩） | 收掉浮点误差 |
+| 布尔 | `true`、`false` | `TRUE`、`FALSE` | 和 Excel 显示的一样 |
+| 没存结果的公式 | calamine 给的空或旧值 | `table` 视图写「（待 Excel 重算）」 | 设计稿 §3 |
+| `grid` 的格子 | 压成一行、`\|` 换成 `/`、超过 200 字截断 | 原样（换行、空白、`\|` 都留着，不截断）；要 Markdown 用 `markdown_row` | `grid` 是数据，写法交给 `table` 视图那一套 |
+| 从哪一列起 | calamine 的范围（左边可能有几列全是空的） | 第一列有字的列 | 空列没用；真实文件 `ConditionalFormattingSamples.xlsx` 两张表 |
+| `table` 视图的行号 | 从 1 数的数据行（不算表头） | 物理行号 | 和 `excel_find`、`excel_edit` 一套 |
+| `table` 视图的表头 | 第一行有内容的 | 猜的表头行（跳过合并的标题，或 `header_row`），写成 `B 金额`，不再列在下面 | 有表题的表 Pomelo 把表题当表头 |
+
+样本上（2026-11-28）：日期 99 格、百分比 21、数字 12、布尔 12、长格子 2、换行 2、待重算 1。真实副本上（17 份 .xlsx）：日期 6624、百分比 245842、数字 1280、布尔 80、换行 77、从哪一列起 2 张表，归不了类的 0。
+
+CSV（`parse_csv`、`csv_rows`、`decode`）在 Phase 4 搬，差别到时写在这里。
