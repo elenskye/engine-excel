@@ -165,7 +165,8 @@ fn samples() -> Vec<(String, Vec<u8>)> {
         let mut files: Vec<PathBuf> = dir
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e != "md"))
+            // .numbers 旧代码读不了，本引擎要借 Numbers 读（手动测试），不算
+            .filter(|p| p.extension().is_some_and(|e| e != "md" && e != "numbers"))
             .collect();
         files.sort();
         for p in files {

@@ -80,7 +80,8 @@ pub const EXPECTED: &[(&str, &str, u32, &str, &str)] = &[
     ),
 ];
 
-/// 样本（生成的 + `samples/fixed/` 里借 Excel 转的）：(路径, 字节)。`fixed/locked.xlsx` 不算（打不开）。
+/// 样本（生成的 + `samples/fixed/` 里借 Excel 转的）：(路径, 字节)。`fixed/locked.xlsx`（打不开）、`*.numbers`（要借
+/// Numbers）不算。
 pub fn all_samples() -> Vec<(String, Vec<u8>)> {
     let mut all: Vec<(String, Vec<u8>)> = engine_excel::samples::all()
         .into_iter()
@@ -92,7 +93,8 @@ pub fn all_samples() -> Vec<(String, Vec<u8>)> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e != "md"))
+        // .numbers 要借本机 Numbers 导出，只在手动测试里读（tests/formats.rs）
+        .filter(|p| p.extension().is_some_and(|e| e != "md" && e != "numbers"))
         .filter(|p| {
             !p.file_name()
                 .unwrap()
