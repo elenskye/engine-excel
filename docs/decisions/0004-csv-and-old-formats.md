@@ -25,4 +25,5 @@
 
 - 站主装了 Numbers（2026-11-28）。数据在 Apple 的 IWA 格式里，不自己解析：macOS 上把字节写进临时目录，`osascript` 让 Numbers 打开、导出成 Excel、关掉不存（原来没开着的就退出），读导出的 .xlsx（流式，`format` 仍是 `numbers`），删掉临时目录；最多等两分钟，`Cancel` 能停。别的系统交 `Unsupported`。
 - **按 bundle id 找**：新版的 .app 叫「Numbers Creator Studio」（bundle id `com.apple.Numbers`，版本 16），按名字 `application "Numbers"` 找不到；旧版是 `com.apple.iWork.Numbers`。在 `/Applications`、`~/Applications` 里找名字带 Numbers 的 .app、看 Info.plist。没装报 `numbers_missing`，导不出报 `numbers_failed`（不带路径的一句原因：没允许控制 Numbers、Numbers 打不开、超时）。
-- **没验完**：这台 Mac 上第一次让 Numbers 打开文件时卡住了（Numbers 自己开着，但列窗口都不回应，像是第一次打开的欢迎页挡着），要站主先打开一次 Numbers、点掉欢迎页（`HANDOFF.md`「等你」）。之后跑 `scripts/numbers-samples.sh` 做固定样本、`ENGINE_EXCEL_NUMBERS=1` 跑 `tests/formats.rs` 的 `numbers_files_through_numbers` 和真实文件核对。
+- **导出时不要摘要表**：多张表的文档，Numbers 导出 Excel 时会在最前面加一张「This document was exported from Numbers…」的摘要工作表，用 `with properties {exclude summary worksheet:true}` 去掉。一张 Numbers 表里有好几个表格的，导出成「表名 - 表格名」几张工作表。
+- **核对**（2026-11-28，站主点掉了 Numbers 第一次控制时要点的窗口以后）：`scripts/numbers-samples.sh` 借 Numbers 把 Excel 存的 `platform`、`structure`、`date1904` 另存成 .numbers（`samples/fixed/`），再经本引擎读回，每张表的值和 .xlsx 原件一样（按表名对：Numbers 导入 .xlsx 时丢掉了很隐藏的表、表的保护，这是 Numbers 的，不是读法的）；公开样本 `test-1.numbers`（一张表里两个表格）、`test-formats.numbers` 读得出。一份约 1.7 秒（开 Numbers、导出、读）。第一次让 Numbers 打开文件时卡住过：要先点掉 Numbers 第一次被控制时弹的窗口。

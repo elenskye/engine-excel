@@ -7,7 +7,7 @@
 v0.2.0「读与查」Phase 1–4 做完，没打 tag（Phase 6 收尾才发）。下一步 Phase 5「工具包和 find」。
 
 - Phase 3：**流式读**（站主定，`docs/decisions/0003`）和读与查：`read`（`cells` / `table`；`rows`、`columns`、`where`、`limit`、`max_chars`、`next`、`header_row`）、`grid`、`text`。
-- Phase 4：**CSV**（编码用 engine-core v0.3.0 的，站主定）、**.xls / .xlsb / .ods**（calamine）、**Excel 2003 XML**（自己读）、**冒充 .xls 的网页**报 `web_page`（站主定）、**Numbers**（借本机 Numbers 导出，站主装了；写好了，**还没真跑通**，见「等你」）。定下的做法：`docs/decisions/0004`。
+- Phase 4：**CSV**（编码用 engine-core v0.3.0 的，站主定）、**.xls / .xlsb / .ods**（calamine）、**Excel 2003 XML**（自己读）、**冒充 .xls 的网页**报 `web_page`（站主定）、**Numbers**（借本机 Numbers 导出，站主装了、点掉了第一次控制的窗口，真跑过）。定下的做法：`docs/decisions/0004`。
 - 跨仓库：engine-core **v0.3.0**（加 feature `encoding`，从 engine-txt 搬来，打了 tag）；engine-txt 换成用它的（站主同意改），一笔 commit，它的 Phase 3 照旧等站主。
 
 能用的接口：`Book::open`（认 .xlsx/.xlsm、CSV、.xls/.xlsb/.ods、Excel 2003 XML、.numbers）、`book.sheets`、`book.csv`、`outline()?`、`read(&Read)?`、`grid()?` / `grid_at()?`（+ `markdown_header`、`markdown_row`）、`text()?`、`sheet()?` / `sheet_at()?`、`Row::line()`、`numbers::installed()`、`verify::against_calamine`。
@@ -17,13 +17,13 @@ v0.2.0「读与查」Phase 1–4 做完，没打 tag（Phase 6 收尾才发）�
 - `src/xlsx.rs` 流式：打开只读工作簿、关系、样式、共享字符串；表的格子边解压边读，`from` 前面的行只略读（记共享公式的主格、数组公式），停下后按字节找 `</sheetData>`（`memchr`）读表尾；解压时数着字节防压缩炸弹。`src/scan.rs`、`src/book.rs`（`SheetInfo`、`Frame` 缓存、`guess_header`）、`src/read.rs`（`Read`、`Cond`、`Op`、`View`、`Rows`、`Grid`）、`Error::BadCondition`。
 - 10 万行的数字见 `docs/decisions/0003`：读前 200 行 21 毫秒、峰值 13 MB（原来整张读 0.56 秒、140 MB）；AdventureWorks（245 万格）读前 200 行 13 毫秒、41 MB（原来 1.2 秒、319 MB）。
 
-### Phase 4（commit `27921b3`）
+### Phase 4（commit `27921b3`；Numbers 真跑和固定样本在后面一笔）
 
 - `src/csv.rs`：engine-core 的 `decode`；分隔符和引号照 Pith `csv_rows`；值都是文字；行号是第几条记录；流式解析。`CsvInfo`（编码、分隔符、换行）在 `Book.csv`、`Outline.csv`。`text()` 读 CSV 时不写表名（照 Pith）。
 - `src/old.rs`：calamine 读 .xls、.xlsb、.ods（值、日期、1904 年起算、表的种类和隐藏、.xls 的合并格、加了密码的 .xls 报 `locked`）；公式只给 .ods 的（OpenFormula 换成 Excel 写法、错误结果是错误），**.xls、.xlsb 的公式 calamine 解错（`B6>100` 解成 `B6>=100`、跨表引用指错格子），只给结果**，outline 写明。
 - `src/xml2003.rs`：Excel 2003 XML（样式里的日期 / 百分比 / 时间、R1C1 公式换成 A1、合并、隐藏的行列和表、保护、富文本、gb2312 声明）。
 - `src/sniff.rs`：认 Excel 2003 XML（`Format::Xml2003`）和网页（`Error::WebPage`，`web_page`）。
-- `src/numbers.rs`（macOS）：按 bundle id 找 Numbers（新版叫「Numbers Creator Studio」，`com.apple.Numbers`；旧版 `com.apple.iWork.Numbers`），`osascript` 打开、导出成 Excel、关掉不存、原来没开着的就退出，最多等两分钟、能取消；`Error::NumbersFailed`（`numbers_failed`）。非 Mac 交 `Unsupported`。`scripts/numbers-samples.sh` 借 Numbers 做固定样本。
+- `src/numbers.rs`（macOS）：按 bundle id 找 Numbers（新版叫「Numbers Creator Studio」，`com.apple.Numbers`；旧版 `com.apple.iWork.Numbers`），`osascript` 打开、导出成 Excel、关掉不存、原来没开着的就退出，最多等两分钟、能取消；`Error::NumbersFailed`（`numbers_failed`）。导出时不要 Numbers 加的摘要工作表（`exclude summary worksheet`）。非 Mac 交 `Unsupported`。`scripts/numbers-samples.sh` 借 Numbers 做固定样本（`samples/fixed/` 的 `platform`、`structure`、`date1904` `.numbers`，每份约 600 KB，里面只有文档 UUID、没有用户名）。
 - `src/value.rs` 加 `iso_serial`（Excel 写的 ISO 日期、`1899-12-31T06:00` 这种只有时间的、1900 年 3 月以前的、`1900-02-29`）。`Error::BadEncodingName`（`bad_args`）。
 - `Cargo.toml`：依赖 engine-core v0.3.0（feature `encoding`），**tag 没推上去之前指本机 `../engine-core`**（还没推的 tag 用不了 `[patch]`，Cargo 会去 GitHub 找）；去掉 `chardetng`；`rust-version` 1.85 → 1.88（`zip` 9 本来就要 1.88），clippy 跟着要的 `if let` 链改了几处旧代码（行为不变）。
 - 样本：`old/report2003.xls`、`old/gbk2003.xml`、`web/table.xls`、`web/single-file.xls`（旧代码对照跟着存了四份）。
@@ -37,11 +37,11 @@ v0.2.0「读与查」Phase 1–4 做完，没打 tag（Phase 6 收尾才发）�
 - 真实文件（`ENGINE_EXCEL_REAL=local cargo test --release --features samples --test real -- --ignored --nocapture`，报告 `local/real-report.txt`）：39 份里读了 34 份（17 份 .xlsx、11 份 CSV、3 份 .xls、2 份 .ods、2 份 .xlsb），3 份加了密码的报 `locked`，2 份 .numbers 没跑（要 `ENGINE_EXCEL_NUMBERS=1`）。.xlsx 和 calamine 对不上 0 处；流式读和整张读不一样 0 处；和旧代码（Pomelo `read_table` / `table_query`、Pith `sheet_text` / `csv_rows`）逐格比，归不了类的 0 处。
 - 上一轮留下的两份编码没查清的 CSV：`2_MDC_to_ADRG_GB2312.csv` 其实是合法的 UTF-8（文件名说的不对）；`OpenDataFilesList.csv` 是 Big5（按 GB18030 解是乱码，Pith 原来就这样错）。
 - engine-core v0.3.0：它的 `check.sh`（两组）、Linux 编译通过。engine-txt 换过去以后：它的 `check.sh`、`real_files`（9 个）、Linux 编译通过。
-- **没跑**：Numbers 的导出（见下）。
+- Numbers（`ENGINE_EXCEL_NUMBERS=1 cargo test --features samples --test formats -- --ignored numbers --nocapture`）：**通过**。三份固定样本借 Numbers 导出读回，每张表的值和 .xlsx 原件一样（按表名对：Numbers 导入时丢掉很隐藏的表和保护）；公开样本 `test-1.numbers`、`test-formats.numbers` 读得出；一份约 1.7 秒。真实文件那条加 `ENGINE_EXCEL_NUMBERS=1` 后 39 份读了 36 份（只剩 3 份加了密码的）。
 
 ## 未完成、已知问题
 
-- **Numbers 没真跑通**：第一次让 Numbers 打开文件时卡住了。Numbers 开着（是我的脚本打开的），回应「叫什么名字」，但列窗口、文档都不回应，像是第一次打开的欢迎页挡着。我看不了屏幕（访问请求没人回应），就留着它没关。代码、导出脚本、手动测试都写好了。
+- Numbers：第一次被控制时有一个窗口要站主点，点之前 Numbers 打开文件会一直卡着（两分钟后报 `numbers_failed`，提示先打开 Numbers 点掉）。换一台 Mac、重装 Numbers 时会再来一次。
 - .xls、.xlsb、.ods 读不到百分比格式（写成 0.125）、隐藏的行列、保护；.xlsb、.ods 读不到合并格；.xls、.xlsb 不给公式（`docs/decisions/0004`）。
 - 文件里的行没照从上到下排时（Excel 不会这样写），流式读按文件里的顺序交，按行号读可能漏掉排在后面的行。
 - 读的结构只为读，不留原 XML；v0.3 改文件时另搬 Pomelo 那套保原样的（决定 0002）。
@@ -49,20 +49,14 @@ v0.2.0「读与查」Phase 1–4 做完，没打 tag（Phase 6 收尾才发）�
 
 ## 等你
 
-1. **Numbers（要你点一下）**：屏幕上「Numbers Creator Studio」现在开着、多半停在第一次打开的欢迎页或登录页。把它点掉（或直接退出 Numbers，再自己打开一次点掉），然后跟我说一声，我接着跑：
-   ```bash
-   cd ~/Documents/GitHub/personal-engine-studio/engine-excel && scripts/numbers-samples.sh
-   ```
-   第一次会弹「允许控制 Numbers」，点允许。之后我再跑 `ENGINE_EXCEL_NUMBERS=1` 的测试和真实文件核对、提交固定样本。
-2. **push，先推 engine-core**（engine-txt、engine-excel 钉它的 v0.3.0）：
+1. **push，先推 engine-core**（engine-txt、engine-excel 钉它的 v0.3.0）：
    ```bash
    cd ~/Documents/GitHub/personal-engine-studio/engine-core && git push origin main --tags
    ```
    再推 engine-txt、engine-excel、总仓库（各自 `git push`）。推完以后 engine-txt、engine-excel 的 `Cargo.toml` 里 engine-core 换回 git tag（注释里写着），我下一轮做。
-3. CSV 要不要能改（不急，v0.3 开工前定）：推荐 v0.3 顺带做。
+2. CSV 要不要能改（不急，v0.3 开工前定）：推荐 v0.3 顺带做。
 
 ## 下一轮
 
-1. Numbers：你点掉欢迎页后，跑 `scripts/numbers-samples.sh`、`ENGINE_EXCEL_NUMBERS=1 cargo test --features samples --test formats -- --ignored numbers`、真实文件核对，提交 `samples/fixed/*.numbers`。
-2. engine-core 的 tag 推上去以后：engine-excel、engine-txt 的 engine-core 换回 git tag。
-3. Phase 5「工具包和 find」：钉 engine-core v0.3.0；`tools/excel_outline.json`、`excel_read.json`、`excel_find.json`；`Toolkit`；命令行；`excel_find`；`where` 的文字比较换成 engine-core 的归一化；`docs/toolkit.md`。
+1. engine-core 的 tag 推上去以后：engine-excel、engine-txt 的 engine-core 换回 git tag。
+2. Phase 5「工具包和 find」：钉 engine-core v0.3.0；`tools/excel_outline.json`、`excel_read.json`、`excel_find.json`；`Toolkit`；命令行；`excel_find`；`where` 的文字比较换成 engine-core 的归一化；`docs/toolkit.md`。

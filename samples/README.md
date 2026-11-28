@@ -37,7 +37,7 @@
 
 读：`.xlsx` 在 v0.2 Phase 2 起读，和 calamine 逐格核对（`tests/read.rs`）；`.xls`、`.xlsb`、`.ods` 在 Phase 4 读，读出的值和 Excel 存的 .xlsx 逐格比（`tests/formats.rs`，差别见 `docs/decisions/0004`）。
 
-**Numbers**（`*.numbers`，还没做）：`scripts/numbers-samples.sh` 借本机 Numbers 把 Excel 存的 `platform`、`structure`、`date1904` 另存成 .numbers。新版 Numbers 的 .app 叫「Numbers Creator Studio」，按 bundle id 找；第一次要先自己打开 Numbers、点掉欢迎页（2026-11-28 卡在这里，见 `HANDOFF.md`）。
+**Numbers**（`platform`、`structure`、`date1904` 的 `.numbers`）：`scripts/numbers-samples.sh` 借本机 Numbers 16（「Numbers Creator Studio」，按 bundle id 找）把 Excel 存的 .xlsx 另存成 .numbers，2026-11-28。第一次控制 Numbers 时有一个窗口要站主点。每份约 600 KB（Numbers 存了预览图）；`Metadata/Properties.plist` 里只有文档的 UUID，没有用户名。读回来和 .xlsx 原件比：`tests/formats.rs` 的 `numbers_files_through_numbers`（要 `ENGINE_EXCEL_NUMBERS=1`）。
 
 ## 真实文件（`local/`，不提交）
 

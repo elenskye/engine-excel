@@ -393,6 +393,10 @@ fn web_pages_named_xls() {
 
 // ---------- Numbers ----------
 
+/// 借 Numbers 来回转一次（.xlsx → .numbers → .xlsx）后值和原件不一样的表：(样本, 表, 为什么)。2026-11-28 一张也没有；
+/// Numbers 导入时丢掉的很隐藏的表、保护不比（按表名对）。
+const NUMBERS_EXPECTED: &[(&str, &str, &str)] = &[];
+
 /// 借本机的 Numbers 导出（手动跑：`ENGINE_EXCEL_NUMBERS=1 cargo test --features samples --test formats -- --ignored numbers`）。
 /// 读 `samples/fixed/*.numbers`（`scripts/fixed-samples.sh` 借 Numbers 从样本另存的），值和 .xlsx 原件一样；
 /// 再读 `local/old/numbers/` 里的公开样本。
@@ -416,10 +420,29 @@ fn numbers_files_through_numbers() {
             &std::fs::read(root.join(format!("samples/fixed/{name}.xlsx"))).unwrap(),
             "a.xlsx",
         );
-        for i in 0..xlsx.sheets.len().min(book.sheets.len()) {
-            let a = values(&xlsx.sheet_at(i).unwrap());
-            let b = values(&book.sheet_at(i).unwrap());
-            assert_eq!(a, b, "{name}「{}」", xlsx.sheets[i].name);
+        println!("{name}.numbers：{}", book.outline().unwrap().text());
+        // 按表名对：Numbers 导入 .xlsx 时会丢掉很隐藏的表
+        for info in &book.sheets {
+            let a = values(&xlsx.sheet(&info.name).unwrap());
+            let b = values(&book.sheet(&info.name).unwrap());
+            let differ: Vec<String> = a
+                .iter()
+                .filter(|x| !b.contains(x))
+                .map(|x| format!("{:?}", x))
+                .chain(
+                    b.iter()
+                        .filter(|x| !a.contains(x))
+                        .map(|x| format!("新 {:?}", x)),
+                )
+                .collect();
+            assert!(
+                NUMBERS_EXPECTED
+                    .iter()
+                    .any(|(f, sh, _)| *f == name && *sh == info.name)
+                    || differ.is_empty(),
+                "{name}「{}」：{differ:?}",
+                info.name
+            );
         }
     }
     for e in std::fs::read_dir(root.join("local/old/numbers"))

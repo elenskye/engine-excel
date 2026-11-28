@@ -135,7 +135,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     memchr::memmem::find(hay, needle).is_some()
 }
 
-/// 打开、导出成 Excel、关掉不存；Numbers 原来没开着的，用完退出。路径在 `tell` 外面换成文件。按 bundle id 找
+/// 打开、导出成 Excel（不要 Numbers 加在最前面的「导出摘要」工作表）、关掉不存；Numbers 原来没开着的，用完退出。路径在 `tell` 外面换成文件。按 bundle id 找
 /// （新版的 .app 叫「Numbers Creator Studio」，按名字找不到）；`{ID}` 换成 [`bundle_id`]。
 #[cfg(target_os = "macos")]
 const SCRIPT: &str = r#"on run argv
@@ -145,7 +145,7 @@ const SCRIPT: &str = r#"on run argv
     tell application id "{ID}"
         set d to open src
         try
-            export d to dst as Microsoft Excel
+            export d to dst as Microsoft Excel with properties {exclude summary worksheet:true}
         on error m number n
             close d saving no
             if not wasRunning then quit
