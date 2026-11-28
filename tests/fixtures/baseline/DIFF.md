@@ -41,4 +41,18 @@
 
 样本上（2026-11-28）：日期 99 格、百分比 21、数字 12、布尔 12、长格子 2、换行 2、待重算 1。真实副本上（17 份 .xlsx）：日期 6624、百分比 245842、数字 1280、布尔 80、换行 77、从哪一列起 2 张表，归不了类的 0。
 
-CSV（`parse_csv`、`csv_rows`、`decode`）在 Phase 4 搬，差别到时写在这里。
+## CSV 和旧格式（v0.2 Phase 4）
+
+同一套逐格比（`tests/common/mod.rs` 的 `compare_with_old`），CSV 另比 Pith `decode + csv_rows`、`table_text`。整份解错、分错的 CSV 按文件归类，不再逐格比：
+
+| 差别 | 旧代码 | 本引擎 | 为什么 |
+| --- | --- | --- | --- |
+| 编码 | Pith：BOM → UTF-8 → 一律 GB18030（Big5、没有 BOM 的 UTF-16 成了乱码）；Pomelo：只认 UTF-8、有 BOM 的 UTF-16，GBK 报错 | engine-core 的编码识别 | 设计稿 §6；证交所的 Big5 文件 Pith 读出来是乱码 |
+| 只用 `\r` 换行的 CSV | Pith 不认，整份成了一行 | 照常分行 | 解码时统一换行 |
+| 格子里的换行 | Pith 留 CSV 原样的 `\r\n` | `\n` | 同上 |
+| 分隔符 | Pomelo 只看第一行、只认逗号和制表符（分号的、第一行是表题的制表符 CSV、第一格带逗号的 .tsv 分错） | 照 Pith 看前 6 行（`.tsv` 直接用制表符） | 设计稿 §6 |
+| .ods 的日期、时长 | 经 calamine 写 ISO 原文：`2026-10-01T12:00:00`、`PT6H0M0S` | `2026-10-01 12:00`、`06:00` | 和 Excel 显示的一样 |
+
+上面 Phase 3 那几类（日期、布尔、数字、换行、长格子）在旧格式上照样出现。.xls、.xlsb、.ods 和它们的 .xlsx 原件的差别（百分比、公式、隐藏、保护）不是旧代码的差别，写在 `docs/decisions/0004` 和 `tests/formats.rs` 的 `OLD_EXPECTED`。
+
+样本上（2026-11-28）：.ods 日期 42 格、CSV 编码 2 份、Pomelo 分隔符 2 份、只用 `\r` 1 份、`\r\n` 3 格。真实副本上（39 份：17 份 .xlsx、11 份 CSV、3 份 .xls、2 份 .ods、2 份 .xlsb 读了，3 份加了密码，2 份 .numbers 没跑）：归不了类的 0。

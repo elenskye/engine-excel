@@ -53,6 +53,7 @@
 | `bad_address` | 地址、行号范围、区域写错，或超出 Excel 的 1,048,576 行、16,384 列 | 写 `B3`、`"3-200"`、`"A1:F200"` 这样的 |
 | `no_column` | 条件里的列名、列字母找不到 | 照提示里的表头重写，或改 `header_row` |
 | `unknown_encoding` | 认不出 CSV 的编码 | 用 `encoding` 参数指定，如 `gbk`、`big5` |
+| `web_page` | 其实是网页（HTML、存成网页的 .mht），常被网站存成 .xls | 用读网页的工具，或请用户在 Excel 里另存成 .xlsx |
 | `read_only_format` | 要改 .xls、.xlsb、.ods、Numbers（CSV 能不能改见 §11） | 请用户另存成 .xlsx |
 | `protected` | 表设了保护 | 请用户在 Excel 里取消保护 |
 | `merged` | 格子合并在别的格子里，或行在合并的格子中间 | 改左上角那格 / 换个位置加行 |
@@ -63,6 +64,7 @@
 | `circular` | 公式用到了自己 | 照现在读到的行号写；合计的范围会自己扩进新行 |
 | `verify_failed` | 写出后独立核对不过 | 不交文件；报告里写哪里不对 |
 | `numbers_missing` | 要读 Numbers 文件，但这台 Mac 没装 Numbers | 请用户在 Numbers 里导出成 .xlsx |
+| `numbers_failed` | 借 Numbers 导出没成功（没允许控制 Numbers、打不开、超时） | 照提示处理，或请用户在 Numbers 里导出成 .xlsx |
 
 ## 2. Rust 接口
 
@@ -78,7 +80,9 @@ book.read(&Read { sheet, rows, columns, filter, view, limit, max_chars, header_r
     // Rows { rows, header_row, header, columns, matched, next, last_row, text }：读到要的最后一行就停
 book.grid("预算")?;                   // Grid { first_col, last_col, header_row, rows: Vec<GridRow { row, hidden, cells }> }
                                       // .markdown_header()、.markdown_row(i)：和 table 视图同一套写法
-book.text()?;                         // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子）
+book.text()?;                         // 纯文字：表名一行，每行制表符隔开（Pith 原来的样子；CSV 不写表名）
+book.csv;                             // Option<CsvInfo { encoding, delimiter, newline }>（Phase 4）
+numbers::installed();                 // 这台 Mac 装没装 Numbers（Phase 4；.numbers 由 Book::open 借它导出）
 book.sheet("预算 表")?;               // 整张读进来：Sheet { rows: Vec<Row { row, hidden, cells }>, merged, arrays, … }
 row.line();                           // cells 视图的一行：3：A=房租 | B=3000 | D==B3*2（结果 6000）
 verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐格比值和公式
@@ -88,7 +92,6 @@ verify::against_calamine(&bytes, &book)?;   // Vec<Problem>：另一个读法逐
 
 ```rust
 book.find(&query, &FindScope { sheets, range, within })?;              // Found<ExcelLoc>（Phase 5）
-numbers::open(path)?;                               // macOS：借 Numbers 导出（Phase 4 定）
 edit::plan(&book, &[Op]) -> Vec<Result<Planned, Refused>>;            // 每处的前后对照（v0.3）
 edit::apply(&bytes, &[Op])?;                        // (Vec<u8>, Report)，写出前用 calamine 核对（v0.3）
 create::xlsx(&[NewSheet])?;                         // Vec<u8>（v0.3）
@@ -150,11 +153,14 @@ tools::Toolkit                                      // 实现 engine_core::call:
 
 ## 6. CSV 和旧格式
 
-- **CSV 的编码**：照 engine-txt 设计稿 §3.1 的五步（给了 `encoding` 就照它 → BOM → 合法的 UTF-8 → `chardetng` 猜 GBK、Big5 等 → 解出来替换符太多就报 `unknown_encoding`）。和 engine-txt 共用一份还是各写一份见 §11。
-- **CSV 的分隔符**：照 Pith `csv_rows`，看前 6 行（第一行可能是没有分隔符的表题），在逗号、制表符、分号里选出现最多的；`.tsv` 直接用制表符。引号里可以有分隔符、换行，两个引号是一个引号；`\r\n`、`\r` 都认。
-- **CSV 的值**：都是文字，不按样子转成数字或日期；查询时 `>`、`<` 这类按看起来的样子比。
-- **.xls、.xlsb、.ods**：calamine 读值（日期按它给的日期类型写）、能取的公式文字。只读，改的话报 `read_only_format`。
-- **Numbers**（.numbers）：数据在 Apple 自己的压缩格式里，不自己解析。macOS 上装了 Numbers 就借它导出成临时的 .xlsx 再读（AppleScript，不开窗口，走临时目录）；没装就报 `numbers_missing`。这台 Mac 现在没装 Numbers，Phase 4 定下来写成决定。
+v0.2 Phase 4 定的，细节和原因见 `docs/decisions/0004`。
+
+- **CSV 的编码**：engine-core v0.3.0 的 `encoding::decode`（和 engine-txt 共用；给了 `encoding` 就照它 → BOM → 没有 BOM 的 UTF-16 → 合法的 UTF-8 → chardetng 猜 GBK、Big5 等 → 替换符太多报 `unknown_encoding`）。编码名写错报 `bad_args`，二进制报 `not_spreadsheet`。
+- **CSV 的分隔符**：照 Pith `csv_rows`，看前 6 行，在逗号、制表符、分号里选出现最多的；`.tsv` 直接用制表符。引号里可以有分隔符、换行，两个引号是一个引号；换行由解码统一成 `\n`。
+- **CSV 的值**：都是文字，不按样子转成数字或日期；查询时 `>`、`<` 这类按看起来的样子比。行号是第几条记录，表名是文件名。`Book.csv` 给编码、分隔符、换行。
+- **.xls、.xlsb、.ods**：calamine 读值、日期、表的种类和隐藏、.xls 的合并格；公式只给 .ods 的（换成 Excel 的写法），.xls、.xlsb 的 calamine 解不对、只给结果。百分比、隐藏的行列、保护读不到。只读，改的话报 `read_only_format`（v0.3）。
+- **Excel 2003 的 XML**（`Format::Xml2003`，常被存成 .xls）：自己读，值、日期和百分比格式、R1C1 公式换成 A1、合并、隐藏、保护。**网页**冒充的 .xls（HTML、.mht）报 `web_page`，交给 engine-web。
+- **Numbers**（.numbers）：数据在 Apple 自己的压缩格式里，不自己解析。macOS 上装了 Numbers 就借它导出成临时的 .xlsx 再读（AppleScript，按 bundle id 找，走临时目录）；没装报 `numbers_missing`，导不出报 `numbers_failed`，非 Mac 交 `Unsupported`。
 
 ## 7. 改与建（v0.3）
 
@@ -197,7 +203,7 @@ tools::Toolkit                                      // 实现 engine_core::call:
 
 | 什么 | 怎么做 | 没有时 |
 | --- | --- | --- |
-| Numbers 的文字和值 | 借装着的 Numbers 导出 .xlsx 再读（v0.2 Phase 4 定） | `numbers_missing`；非 Mac 交 `Unsupported` |
+| Numbers 的文字和值 | 借装着的 Numbers 导出 .xlsx 再读（`docs/decisions/0004`） | `numbers_missing`；非 Mac 交 `Unsupported` |
 | 借 Excel 的验收 | 打开引擎写的文件、重算、另存到临时目录、读回比公式结果；不开窗口 | 只是手动跑的测试，不进工具 |
 | 借 Excel 转固定样本 | 一次性，Phase 1 | — |
 
@@ -207,8 +213,8 @@ tools::Toolkit                                      // 实现 engine_core::call:
 
 - **CSV 要不要能改**（v0.3 开工前问站主）：问卷的范围里只写了「CSV」。推荐 v0.3 顺带：改格子、增删行，原来的编码、分隔符、换行、引号写法照旧。
 - **.xlsm 能不能改**（v0.3 定）：宏的部件原字节保留、从不执行；倾向能改。
-- Numbers 怎么读（v0.2 Phase 4）。
+- ~~Numbers 怎么读~~：Phase 4 定了，借本机 Numbers 导出（`docs/decisions/0004`）。
 - 按词找的单元：一格（engine-core 现在的规矩）还是一行（「房租 3000」这种跨格的查法），Phase 5 用真实表格看。
 - ~~表头的猜法~~：Phase 2 定了（`docs/decisions/0002`），真实文件上看过。
 - ~~大表要不要流式读~~：Phase 3 定了，流式读（`docs/decisions/0003`）。
-- CSV 的编码识别和 engine-txt 共用一份：请 engine-core 收一个 `decode`，或各写一份照同一套测试（Phase 4 前和 engine-txt 一起定）。
+- ~~CSV 的编码识别和 engine-txt 共用一份~~：Phase 4 定了，收进 engine-core v0.3.0（feature `encoding`）。

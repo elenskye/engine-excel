@@ -5,14 +5,14 @@
 //! ```
 //!
 //! 每份：认格式、读进来、`outline`、每张表和 calamine 逐格对；流式读（开头、中间、最后几行）和整张读一样；
-//! `grid`、`text` 和 Pomelo `read_table`、Pith `sheet_text` 的旧输出逐格比（差别按 DIFF.md 归类）。报告写进
-//! `local/real-report.txt`。
+//! `grid`、`text` 和 Pomelo `read_table`、`table_query`，Pith `sheet_text`、`csv_rows` 的旧输出逐格比（差别按
+//! DIFF.md 归类）。报告写进 `local/real-report.txt`。.numbers 要借本机 Numbers 导出，加 `ENGINE_EXCEL_NUMBERS=1` 才读。
 #![cfg(feature = "samples")]
 
 mod common;
 
 use engine_excel::verify::against_calamine;
-use engine_excel::{Book, Open, Read, SheetKind};
+use engine_excel::{Book, Format, Open, Read, SheetKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -61,6 +61,14 @@ fn real_copies() {
         let bytes = std::fs::read(&path).unwrap();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         let started = Instant::now();
+        // .numbers 要借 Numbers 导出（会开 Numbers），设了 ENGINE_EXCEL_NUMBERS 才读
+        if name.ends_with(".numbers") && std::env::var_os("ENGINE_EXCEL_NUMBERS").is_none() {
+            refused += 1;
+            report.push_str(&format!(
+                "\n## {rel}\n没读：.numbers 要设 ENGINE_EXCEL_NUMBERS=1（借本机 Numbers 导出）\n"
+            ));
+            continue;
+        }
         let opened = std::panic::catch_unwind(|| Book::open(&bytes, &Open::new(&name)));
         let ms = started.elapsed().as_millis();
         match opened {
@@ -165,43 +173,7 @@ fn real_copies() {
                     std::fs::read_to_string(root.join("baseline").join(format!("{rel}.txt")))
                 {
                     let mut wrong = vec![];
-                    if let Some(body) = common::section(&saved, "pomelo office.rs · read_table")
-                        && !body.starts_with("错误")
-                    {
-                        for (name, theirs) in common::pomelo_tables(body) {
-                            if let Ok(g) = book.grid(&name) {
-                                let ours: Vec<Vec<String>> =
-                                    g.rows.iter().map(|r| r.cells.clone()).collect();
-                                common::compare_cells(
-                                    &format!("「{name}」read_table"),
-                                    &theirs,
-                                    &ours,
-                                    &mut kinds,
-                                    &mut wrong,
-                                );
-                            }
-                        }
-                    }
-                    if let Some(body) = common::section(&saved, "pith content.rs · sheet_text")
-                        && !body.starts_with("错误")
-                    {
-                        let theirs = common::tab_sheets(body);
-                        let ours = common::tab_sheets(&book.text().unwrap());
-                        for (name, t) in &theirs {
-                            match ours.iter().find(|(n, _)| n == name) {
-                                Some((_, o)) => common::compare_cells(
-                                    &format!("「{name}」sheet_text"),
-                                    t,
-                                    o,
-                                    &mut kinds,
-                                    &mut wrong,
-                                ),
-                                None => {
-                                    wrong.push(format!("「{name}」sheet_text：本引擎没有这张表"))
-                                }
-                            }
-                        }
-                    }
+                    common::compare_with_old(&rel, &book, &saved, &mut kinds, &mut wrong);
                     odd += wrong.len();
                     for w in wrong.iter().take(5) {
                         report.push_str(&format!("和旧代码不同、归不了类：{w}\n"));
@@ -209,6 +181,13 @@ fn real_copies() {
                     if wrong.len() > 5 {
                         report.push_str(&format!("……归不了类的还有 {} 处\n", wrong.len() - 5));
                     }
+                }
+                // 另一个读法逐格核对只对 .xlsx 有意义（别的格式本来就是 calamine 读的，CSV 它读不了）
+                if !matches!(book.format, Format::Xlsx | Format::Xlsm) {
+                    if let Some(c) = &book.csv {
+                        report.push_str(&format!("CSV：{}\n", c.label()));
+                    }
+                    continue;
                 }
                 match against_calamine(&bytes, &book) {
                     Ok(list) => {

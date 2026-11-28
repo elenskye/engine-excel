@@ -2,6 +2,7 @@
 
 use crate::addr::{Area, col_name};
 use crate::cancel::Cancel;
+use crate::csv::{Csv, CsvInfo};
 use crate::error::{Error, Result};
 use crate::scan::{Flow, Scanned};
 use crate::sniff::{Format, sniff};
@@ -286,10 +287,11 @@ pub(crate) fn flat(s: &str) -> String {
 
 /// 格子从哪来。
 enum Source {
-    /// .xlsx、.xlsm：要用时流式读。
+    /// .xlsx、.xlsm、Numbers 导出的 .xlsx：要用时流式读。
     Xlsx(Xlsx),
-    /// 读好放在内存里的（v0.2 Phase 4：.xls、.xlsb、.ods、CSV、Excel 2003 XML）。
-    #[allow(dead_code)]
+    /// CSV：解好的文字留着，要用时一条一条解析。
+    Csv(Csv),
+    /// 读好放在内存里的：.xls、.xlsb、.ods（calamine）、Excel 2003 XML。
     Loaded(Vec<Sheet>),
 }
 
@@ -303,6 +305,8 @@ pub struct Book {
     pub date1904: bool,
     /// 整份要 Excel 打开时全量重算：公式的结果都待重算。
     pub recalc: bool,
+    /// CSV 的编码、分隔符（别的格式是 `None`）。
+    pub csv: Option<CsvInfo>,
     source: Source,
     /// 每张表的表头表尾信息，读到过一次就记着。
     frames: Vec<OnceLock<Frame>>,
@@ -328,28 +332,61 @@ impl Book {
                 limit_mb: open.limits.max_file / (1024 * 1024),
             });
         }
+        let xlsx = |f: Format, bytes: &[u8]| {
+            let x = Xlsx::open(bytes, open.limits.max_part, open.cancel)?;
+            let sheets = x.sheets.iter().map(|s| s.info.clone()).collect();
+            Ok(Book::new(
+                f,
+                sheets,
+                x.date1904,
+                x.recalc,
+                Source::Xlsx(x),
+                open,
+            ))
+        };
         match sniff(bytes, open.name)? {
-            f @ (Format::Xlsx | Format::Xlsm) => {
-                let x = Xlsx::open(bytes, open.limits.max_part, open.cancel)?;
-                let sheets = x.sheets.iter().map(|s| s.info.clone()).collect();
+            f @ (Format::Xlsx | Format::Xlsm) => xlsx(f, bytes),
+            f @ (Format::Xls | Format::Xlsb | Format::Ods) => {
+                let sheets = crate::old::read(bytes, open.cancel)?;
+                let infos = crate::old::infos(&sheets);
                 Ok(Book::new(
                     f,
-                    sheets,
-                    x.date1904,
-                    x.recalc,
-                    Source::Xlsx(x),
+                    infos,
+                    false,
+                    false,
+                    Source::Loaded(sheets),
                     open,
                 ))
             }
-            Format::Xls | Format::Xlsb | Format::Ods => Err(Error::Unsupported {
-                what: "读 .xls、.xlsb、.ods（v0.2 Phase 4）",
-            }),
-            Format::Csv => Err(Error::Unsupported {
-                what: "读 CSV（v0.2 Phase 4）",
-            }),
-            Format::Numbers => Err(Error::Unsupported {
-                what: "读 Numbers 文件（v0.2 Phase 4）",
-            }),
+            Format::Xml2003 => {
+                let (sheets, date1904) = crate::xml2003::read(bytes, open.cancel)?;
+                let infos = crate::old::infos(&sheets);
+                Ok(Book::new(
+                    Format::Xml2003,
+                    infos,
+                    date1904,
+                    false,
+                    Source::Loaded(sheets),
+                    open,
+                ))
+            }
+            Format::Csv => {
+                let c = Csv::open(bytes, open.name, open.encoding)?;
+                let info = SheetInfo {
+                    name: crate::csv::sheet_name(open.name),
+                    kind: SheetKind::Worksheet,
+                    visibility: Visibility::Visible,
+                };
+                let csv = c.info.clone();
+                let mut book =
+                    Book::new(Format::Csv, vec![info], false, false, Source::Csv(c), open);
+                book.csv = Some(csv);
+                Ok(book)
+            }
+            Format::Numbers => {
+                let exported = crate::numbers::to_xlsx(bytes, open.cancel)?;
+                xlsx(Format::Numbers, &exported)
+            }
         }
     }
 
@@ -367,6 +404,7 @@ impl Book {
             sheets,
             date1904,
             recalc,
+            csv: None,
             source,
             frames,
             cancel: open.cancel.cloned(),
@@ -413,6 +451,7 @@ impl Book {
         let want_frame = want_frame && self.frames[idx].get().is_none();
         let mut out = match &self.source {
             Source::Xlsx(x) => x.scan(idx, self.cancel.as_ref(), want_frame, from, visit)?,
+            Source::Csv(c) => c.scan(from, self.cancel.as_ref(), visit)?,
             Source::Loaded(sheets) => {
                 let s = &sheets[idx];
                 let mut complete = true;
@@ -526,6 +565,7 @@ impl Book {
         Ok(Outline {
             format: self.format,
             recalc: self.recalc,
+            csv: self.csv.clone(),
             sheets,
         })
     }
@@ -536,6 +576,8 @@ impl Book {
 pub struct Outline {
     pub format: Format,
     pub recalc: bool,
+    /// CSV 的编码、分隔符。
+    pub csv: Option<CsvInfo>,
     pub sheets: Vec<SheetOutline>,
 }
 
@@ -563,7 +605,19 @@ pub struct SheetOutline {
 impl Outline {
     /// 写给模型的样子，一张表一段。
     pub fn text(&self) -> String {
-        let mut out = format!("{}，{} 张表。", self.format.label(), self.sheets.len());
+        let mut out = match &self.csv {
+            Some(c) => format!("CSV（{}），值都是文字。", c.label()),
+            None => format!("{}，{} 张表。", self.format.label(), self.sheets.len()),
+        };
+        if matches!(self.format, Format::Xls | Format::Xlsb) {
+            out.push_str("只读得到公式的结果，读不到公式本身；");
+        }
+        if matches!(
+            self.format,
+            Format::Xls | Format::Xlsb | Format::Ods | Format::Numbers | Format::Xml2003
+        ) {
+            out.push_str("只能读，要改请先另存成 .xlsx。");
+        }
         if self.recalc {
             out.push_str("整份要 Excel 打开时重算，公式的结果都待 Excel 重算。");
         }

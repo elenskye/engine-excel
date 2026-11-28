@@ -1,8 +1,9 @@
 //! engine-excel：Pith、Pomelo 共用的表格引擎。
 //!
 //! v0.2 读与查：`Book::open` 只读工作簿，格子要用时流式读；`Book::outline` 概况，`Book::read` 按行号、按条件查，
-//! `Book::grid`、`Book::text` 整张表的文字，`Book::sheet` 整张表读进来。CSV、旧格式、工具包和 find 在后面的
-//! Phase。设计见 `docs/design.md`，版本见 `ROADMAP.md`。
+//! `Book::grid`、`Book::text` 整张表的文字，`Book::sheet` 整张表读进来。认的格式：.xlsx / .xlsm、CSV（编码用
+//! engine-core 的）、.xls / .xlsb / .ods（calamine）、Excel 2003 的 XML、Numbers（macOS 上借 Numbers 导出）；
+//! 冒充 .xls 的网页报 `web_page`。工具包和 find 在 Phase 5。设计见 `docs/design.md`，版本见 `ROADMAP.md`。
 //!
 //! ```no_run
 //! # fn main() -> engine_excel::Result<()> {
@@ -24,8 +25,11 @@
 pub mod addr;
 mod book;
 mod cancel;
+mod csv;
 mod error;
 mod formula;
+pub mod numbers;
+mod old;
 mod read;
 #[cfg(feature = "samples")]
 pub mod samples;
@@ -34,12 +38,16 @@ mod sniff;
 mod value;
 pub mod verify;
 mod xlsx;
+mod xml2003;
 
 pub use addr::Area;
 pub use book::{
     Book, Fixed, Limits, Open, Outline, Row, Sheet, SheetInfo, SheetKind, SheetOutline, Visibility,
 };
 pub use cancel::Cancel;
+pub use csv::CsvInfo;
+/// CSV 的编码（engine-core 的）。
+pub use engine_core::encoding::{DetectedBy, Encoding, Newline};
 pub use error::{Error, Result};
 pub use read::{Cond, Grid, GridRow, Op, Read, Rows, View};
 pub use sniff::{Format, sniff};

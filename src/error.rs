@@ -24,8 +24,14 @@ pub enum Error {
     BadCondition { text: String },
     /// 认不出 CSV 的编码。
     UnknownEncoding,
+    /// 指定的编码名不认识（`gbk`、`big5`、`utf-16le` 这样写）。
+    BadEncodingName(String),
+    /// 其实是网页（HTML、存成网页的 .mht），不是表格文件：交给读网页的引擎。
+    WebPage,
     /// 要读 Numbers 文件，但这台 Mac 没装 Numbers。
     NumbersMissing,
+    /// 借 Numbers 导出没成功；里面是一句原因（不带路径）。
+    NumbersFailed(&'static str),
     /// 这一版还不支持，或这个平台上做不了。
     Unsupported { what: &'static str },
     /// 被 `Cancel` 取消了。
@@ -45,7 +51,10 @@ impl Error {
             Error::NoColumn { .. } => "no_column",
             Error::BadCondition { .. } => "bad_condition",
             Error::UnknownEncoding => "unknown_encoding",
+            Error::BadEncodingName(_) => "bad_args",
+            Error::WebPage => "web_page",
             Error::NumbersMissing => "numbers_missing",
+            Error::NumbersFailed(_) => "numbers_failed",
             Error::Unsupported { .. } => "unsupported",
             Error::Cancelled => "cancelled",
         }
@@ -83,9 +92,24 @@ impl fmt::Display for Error {
             Error::UnknownEncoding => {
                 write!(f, "认不出 CSV 的文字编码，请指定编码（如 gbk、big5）")
             }
+            Error::BadEncodingName(name) => {
+                let name: String = name.chars().take(40).collect();
+                write!(
+                    f,
+                    "不认识编码「{name}」（写 gbk、big5、utf-8、utf-16le 这样的）"
+                )
+            }
+            Error::WebPage => write!(
+                f,
+                "这其实是网页（HTML），不是表格文件，请用读网页的工具读它，或在 Excel 里打开后另存成 .xlsx"
+            ),
             Error::NumbersMissing => write!(
                 f,
                 "这台 Mac 没装 Numbers，读不了 .numbers 文件，请在 Numbers 里导出成 .xlsx"
+            ),
+            Error::NumbersFailed(why) => write!(
+                f,
+                "借 Numbers 把它导出成 .xlsx 没成功（{why}），请在 Numbers 里导出成 .xlsx"
             ),
             Error::Unsupported { what } => write!(f, "还不支持{what}"),
             Error::Cancelled => write!(f, "已取消"),

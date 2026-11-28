@@ -18,6 +18,9 @@
 | `xlsx/odd.xlsx` | 别的程序写的怪样子：`x:` 前缀、没有 `r` 的行和格子、绝对路径的关系、共享字符串不在默认位置、`t="d"` 的 ISO 日期、`<v>` 前后的空白 |
 | `xlsx/empty.xlsx` | 只有一张空表 |
 | `bad/` | 不是表格（.docx）、坏了（只剩一半字节）、没有 workbook.xml |
+| `old/report2003.xls` | Excel 2003 的 XML 表格，照 Excel 另存的写法：日期、百分比、时间的样式，合并的标题，隐藏的行、列、表，设了保护的表，R1C1 的公式（相对、绝对、范围、别的表），布尔、错误、富文本、`ss:Index` 跳格 |
+| `old/gbk2003.xml` | 网站导出的那种 Excel 2003 XML：开头声明 gb2312、整份 GBK |
+| `web/` | 冒充 .xls 的网页：gb2312 的 HTML 表格、存成「单个文件网页」的 .mht |
 | `csv/` | UTF-8、带 BOM + CRLF、UTF-16 LE（制表符）/ BE / 没有 BOM 的 LE、GBK、Big5（繁体）、分号（小数逗号）、`.tsv`、只用 `\r` 换行、各种引号的写法；前几份第一行是没有分隔符的表题 |
 
 改了样本：`ENGINE_EXCEL_BLESS=1 cargo test --features samples --test baseline` 重存旧代码的对照，标了 `to_excel` 的再跑一遍 `scripts/fixed-samples.sh`。
@@ -32,7 +35,9 @@
 - 转的时候：Microsoft Excel 16.115.2（macOS），2026-11-27。第一次控制 Excel 要在系统里允许；Excel 的沙盒对每份文件弹一次「Grant Access」，要站主点。读的路径用 POSIX 路径，另存的路径要在 `tell` 外面换成冒号路径，否则报参数错误或超时。
 - 文件里带着 Excel 写的作者名（`lastModifiedBy`、`dc:creator`、Last Saved By），站主 2026-11-27 定：原样提交。
 
-读：`.xlsx` 在 v0.2 Phase 2 起读，和 calamine 逐格核对（`tests/read.rs`）；`.xls`、`.xlsb`、`.ods` 在 Phase 4 读，读出的值要和它们的原样本一样。
+读：`.xlsx` 在 v0.2 Phase 2 起读，和 calamine 逐格核对（`tests/read.rs`）；`.xls`、`.xlsb`、`.ods` 在 Phase 4 读，读出的值和 Excel 存的 .xlsx 逐格比（`tests/formats.rs`，差别见 `docs/decisions/0004`）。
+
+**Numbers**（`*.numbers`，还没做）：`scripts/numbers-samples.sh` 借本机 Numbers 把 Excel 存的 `platform`、`structure`、`date1904` 另存成 .numbers。新版 Numbers 的 .app 叫「Numbers Creator Studio」，按 bundle id 找；第一次要先自己打开 Numbers、点掉欢迎页（2026-11-28 卡在这里，见 `HANDOFF.md`）。
 
 ## 真实文件（`local/`，不提交）
 

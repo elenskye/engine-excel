@@ -16,6 +16,8 @@ pub enum Format {
     Ods,
     Csv,
     Numbers,
+    /// Excel 2003 的 XML 表格（SpreadsheetML，常被存成 .xls 或 .xml）。
+    Xml2003,
 }
 
 impl Format {
@@ -29,6 +31,7 @@ impl Format {
             Format::Ods => ".ods",
             Format::Csv => "CSV",
             Format::Numbers => ".numbers",
+            Format::Xml2003 => "Excel 2003 XML 表格",
         }
     }
 }
@@ -53,10 +56,47 @@ pub fn sniff(bytes: &[u8], name: &str) -> Result<Format> {
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
+    // 文字开头的：Excel 2003 的 XML 表格；冒充 .xls 的网页（国内不少网站下载的「.xls」其实是这两种）
+    let head = text_head(bytes);
+    if head.starts_with('<')
+        && (head.contains("urn:schemas-microsoft-com:office:spreadsheet")
+            || head.contains("progid=\"excel.sheet\""))
+        && !head.contains("<html")
+    {
+        return Ok(Format::Xml2003);
+    }
+    if is_web_page(&head) {
+        return Err(Error::WebPage);
+    }
     if matches!(ext.as_str(), "csv" | "tsv") && !bytes.is_empty() {
         return Ok(Format::Csv);
     }
     Err(Error::NotSpreadsheet)
+}
+
+/// 开头 4 KB 的字（小写、去掉前面的空白和 BOM；UTF-16 的照 BOM 解）。
+fn text_head(bytes: &[u8]) -> String {
+    let head = &bytes[..bytes.len().min(4096)];
+    let text = match encoding_rs::Encoding::for_bom(head) {
+        Some((enc, bom)) => enc.decode_without_bom_handling(&head[bom..]).0.into_owned(),
+        None => String::from_utf8_lossy(head).into_owned(),
+    };
+    text.trim_start().to_lowercase()
+}
+
+/// 网页：`<!doctype html>`、`<html>`，或开头就是 `<table>` / `<meta>` 这类标签；存成「单个文件网页」的 .mht。
+fn is_web_page(head: &str) -> bool {
+    if head.starts_with("mime-version:") && head.contains("multipart/related") {
+        return true;
+    }
+    if !head.starts_with('<') {
+        return false;
+    }
+    head.starts_with("<!doctype html")
+        || head.contains("<html")
+        || ["<table", "<meta", "<head", "<body", "<style", "<div"]
+            .iter()
+            .any(|t| head.starts_with(t))
 }
 
 fn zip_format(bytes: &[u8]) -> Result<Format> {
@@ -132,5 +172,18 @@ mod tests {
         xls.extend("Workbook".encode_utf16().flat_map(u16::to_le_bytes));
         assert_eq!(sniff(&xls, "a.xls"), Ok(Format::Xls));
         assert_eq!(sniff(OLE, "a.doc"), Err(Error::NotSpreadsheet));
+        // 冒充 .xls 的网页、Excel 2003 的 XML
+        for page in [
+            &b"<html><head><meta charset=gb2312></head><table><tr><td>1</td></tr></table>"[..],
+            b"\xEF\xBB\xBF\r\n<!DOCTYPE html><html></html>",
+            b"<table border=1><tr><td>a</td></tr></table>",
+            b"MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"x\"\r\n",
+            b"<?xml version=\"1.0\"?><html xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\">",
+        ] {
+            assert_eq!(sniff(page, "报表.xls"), Err(Error::WebPage), "{}", String::from_utf8_lossy(page));
+        }
+        let xml = b"<?xml version=\"1.0\"?>\n<?mso-application progid=\"Excel.Sheet\"?>\n<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\">";
+        assert_eq!(sniff(xml, "a.xls"), Ok(Format::Xml2003));
+        assert_eq!(sniff(b"<a,b>\n1,2", "a.csv"), Ok(Format::Csv));
     }
 }

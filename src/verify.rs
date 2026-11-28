@@ -63,12 +63,12 @@ pub fn against_calamine(bytes: &[u8], book: &Book) -> Result<Vec<Problem>> {
             }
         }
         let mut formulas: HashMap<(u32, u32), String> = HashMap::new();
-        if let Ok(fr) = wb.worksheet_formula(&s.name) {
-            if let Some((r0, c0)) = fr.start() {
-                for (r, c, f) in fr.used_cells() {
-                    if !f.is_empty() {
-                        formulas.insert((c0 + c as u32 + 1, r0 + r as u32 + 1), no_prefix(f));
-                    }
+        if let Ok(fr) = wb.worksheet_formula(&s.name)
+            && let Some((r0, c0)) = fr.start()
+        {
+            for (r, c, f) in fr.used_cells() {
+                if !f.is_empty() {
+                    formulas.insert((c0 + c as u32 + 1, r0 + r as u32 + 1), no_prefix(f));
                 }
             }
         }

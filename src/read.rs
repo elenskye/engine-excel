@@ -571,11 +571,7 @@ fn range_text(from: u32, to: Option<u32>) -> String {
 
 impl Book {
     /// 表头：给了 `header_row` 就用它，不然从前 10 行有内容的里猜。只读到表头那里就停。
-    fn header_of(
-        &self,
-        idx: usize,
-        given: Option<u32>,
-    ) -> Result<(Option<u32>, Header)> {
+    fn header_of(&self, idx: usize, given: Option<u32>) -> Result<(Option<u32>, Header)> {
         if let Some(h) = given {
             if !(1..=MAX_ROW).contains(&h) {
                 return Err(Error::BadAddress {
@@ -752,8 +748,8 @@ impl Book {
         })
     }
 
-    /// 纯文字（Pith 原来的样子）：每张有内容的表，表名一行，下面每行的格子用制表符隔开（显示的样子，压成一行，
-    /// 行尾的空格子不写），表和表之间空一行。
+    /// 纯文字（Pith 原来的样子）：每张有内容的表，表名一行（CSV 不写），下面每行的格子用制表符隔开（显示的样子，
+    /// 压成一行，行尾的空格子不写），表和表之间空一行。
     pub fn text(&self) -> Result<String> {
         let mut out = String::new();
         for (idx, info) in self.sheets.iter().enumerate() {
@@ -767,8 +763,11 @@ impl Book {
             if !out.is_empty() {
                 out.push('\n');
             }
-            out.push_str(&info.name);
-            out.push('\n');
+            // CSV 只有一张表，名字是文件名，不写（照 Pith 读 CSV 的样子）
+            if self.format != crate::Format::Csv {
+                out.push_str(&info.name);
+                out.push('\n');
+            }
             for r in &grid.rows {
                 let cells: Vec<String> = r.cells.iter().map(|c| name(c)).collect();
                 let end = cells

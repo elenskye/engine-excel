@@ -223,7 +223,10 @@ fn what_cant_be_read() {
     let mut ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
     ole.extend("EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes));
     assert_eq!(err(&ole, "a.xlsx"), Error::Locked);
-    assert_eq!(err(b"a,b\n1,2", "a.csv").kind(), "unsupported"); // Phase 4
+    assert_eq!(
+        err(b"\x89PNG\r\n\x1a\n\0\0\0\0\0\0\0\0\0\0", "a.csv"),
+        Error::NotSpreadsheet
+    ); // 二进制冒充 CSV
     // 中文的一句话，不带路径
     assert_eq!(
         Error::Locked.to_string(),

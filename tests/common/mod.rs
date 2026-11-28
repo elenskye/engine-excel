@@ -167,6 +167,9 @@ pub fn markdown_cells(line: &str) -> (Option<String>, Vec<String>) {
     (num, cells)
 }
 
+pub const ODS_DATES: &str =
+    ".ods 的日期、时长写成 2026-10-01、06:00（旧代码经 calamine 写 ISO 原文）";
+
 /// 旧代码和本引擎同一格写得不一样时，归到哪一类有意的差别（DIFF.md 里一类一行）；归不了交 `None`。
 pub fn why(theirs: &str, ours: &str) -> Option<&'static str> {
     use engine_excel::{date_text, number_text};
@@ -194,6 +197,21 @@ pub fn why(theirs: &str, ours: &str) -> Option<&'static str> {
     }
     if matches!((theirs, ours), ("true", "TRUE") | ("false", "FALSE")) {
         return Some("布尔写 TRUE、FALSE（旧代码经 calamine 写 true、false）");
+    }
+    // .ods 的日期、时长：旧代码经 calamine 写 ISO 原文（2026-10-01T12:00:00、PT6H0M0S）
+    if theirs.contains('T') && theirs.len() >= 10 && theirs.as_bytes()[4] == b'-' {
+        let t = theirs.replacen('T', " ", 1);
+        let t = t.strip_suffix(":00").unwrap_or(&t);
+        let t = t.strip_suffix(" 00:00").unwrap_or(t);
+        if t == ours {
+            return Some(ODS_DATES);
+        }
+    }
+    if theirs.starts_with("PT") && ours.len() == 5 && ours.as_bytes()[2] == b':' {
+        return Some(ODS_DATES);
+    }
+    if theirs.replace("\r\n", "\n") == ours {
+        return Some("格子里的换行统一成 \\n（Pith 留着 CSV 原样的 \\r\\n）");
     }
     let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat(theirs) == flat(ours) {
@@ -260,4 +278,195 @@ pub fn compare_cells(
             }
         }
     }
+}
+
+pub const CSV_ENCODING: &str =
+    "CSV 的编码：Pith 把 Big5、没有 BOM 的 UTF-16 当成 GB18030 或 UTF-8 解（乱码）";
+pub const CSV_CR: &str = "只用 \\r 换行的 CSV：Pith 不认（整份成了一行）";
+pub const CSV_POMELO_SEP: &str = "分隔符：Pomelo 只看第一行、只认逗号和制表符（分号分隔的、第一行是表题或第一格带逗号的制表符 CSV 分错）";
+
+/// 和旧代码逐格比（`saved` 是这份文件的旧输出）：Pomelo `read_table` ↔ `grid`，`table_query` ↔ `table` 视图，
+/// Pith `sheet_text` ↔ `text`，CSV 另比 Pith `csv_rows`、`table_text`。整份解错、分错的 CSV 按文件归类。
+/// 交回比了几节。
+pub fn compare_with_old(
+    path: &str,
+    book: &engine_excel::Book,
+    saved: &str,
+    kinds: &mut std::collections::BTreeMap<&'static str, usize>,
+    odd: &mut Vec<String>,
+) -> usize {
+    use engine_excel::{Read, View};
+    use std::collections::BTreeMap;
+    let mut seen = 0;
+    // CSV：整份解错、分错的先按文件归类，不再逐格比
+    let (mut pith_ok, mut pomelo_ok) = (true, true);
+    if let Some(info) = &book.csv {
+        let enc = &info.encoding;
+        let pith_decodes = enc.bom
+            || enc.name == "UTF-8"
+            || (enc.name == "GBK" && enc.by == engine_excel::DetectedBy::Guess);
+        if !pith_decodes {
+            *kinds.entry(CSV_ENCODING).or_default() += 1;
+            pith_ok = false;
+        }
+        if info.newline == Some(engine_excel::Newline::Cr) {
+            *kinds.entry(CSV_CR).or_default() += 1;
+            pith_ok = false;
+        }
+        // Pomelo 只看第一行：有逗号就是逗号，不然有制表符就是制表符，都没有是逗号
+        let first = book
+            .read(&Read {
+                limit: Some(1),
+                ..Read::default()
+            })
+            .unwrap();
+        let first_line = match first.rows.first() {
+            Some(r) if r.row == 1 => r
+                .cells
+                .iter()
+                .map(|c| c.display())
+                .collect::<Vec<_>>()
+                .join(&info.delimiter.to_string()),
+            _ => String::new(),
+        };
+        let pomelo_sep = if first_line.contains(',') {
+            ','
+        } else if first_line.contains('\t') {
+            '\t'
+        } else {
+            ','
+        };
+        if pomelo_sep != info.delimiter {
+            *kinds.entry(CSV_POMELO_SEP).or_default() += 1;
+            pomelo_ok = false;
+        }
+        if pith_ok {
+            if let Some(body) = section(saved, "pith content.rs · decode + csv_rows") {
+                let theirs: Vec<Vec<String>> = body
+                    .lines()
+                    .map(|l| serde_json::from_str::<Vec<String>>(l).unwrap())
+                    .filter(|r| r.iter().any(|c| !c.trim().is_empty()))
+                    .collect();
+                let ours: Vec<Vec<String>> = book
+                    .grid_at(0)
+                    .unwrap()
+                    .rows
+                    .into_iter()
+                    .map(|r| r.cells)
+                    .collect();
+                compare_cells(&format!("{path} csv_rows"), &theirs, &ours, kinds, odd);
+            }
+            if let Some(body) = section(saved, "pith content.rs · table_text") {
+                let split = |t: &str| -> Vec<Vec<String>> {
+                    t.lines()
+                        .map(|l| l.split('\t').map(String::from).collect())
+                        .collect()
+                };
+                compare_cells(
+                    &format!("{path} table_text"),
+                    &split(body),
+                    &split(&book.text().unwrap()),
+                    kinds,
+                    odd,
+                );
+            }
+            seen += 1;
+        }
+    }
+    // Pomelo read_table ↔ grid（Pomelo 不留没内容的表）
+    if let Some(body) = section(saved, "pomelo office.rs · read_table")
+        && !body.starts_with("错误")
+        && pomelo_ok
+    {
+        for (name, theirs) in pomelo_tables(body) {
+            let g = book.grid(&name).unwrap();
+            let ours: Vec<Vec<String>> = g.rows.iter().map(|r| r.cells.clone()).collect();
+            compare_cells(
+                &format!("{path}「{name}」read_table"),
+                &theirs,
+                &ours,
+                kinds,
+                odd,
+            );
+            seen += 1;
+        }
+    }
+    // Pomelo table_query rows ↔ table 视图：Pomelo 的第一行有内容的当表头、数据行从 1 数；本引擎用物理行号、
+    // 猜的表头。按「第几行有内容的」对上再比格子。
+    if let Some(body) = section(saved, "pomelo office.rs · table_query rows")
+        && !body.starts_with("错误")
+        && pomelo_ok
+    {
+        let name = body
+            .split_once('「')
+            .and_then(|(_, r)| r.split_once('」'))
+            .map(|(n, _)| n)
+            .unwrap();
+        let g = book.grid(name).unwrap();
+        let ours = book
+            .read(&Read {
+                sheet: name.into(),
+                view: View::Table,
+                limit: Some(1000),
+                max_chars: Some(100_000),
+                ..Read::default()
+            })
+            .unwrap();
+        let ours_by_row: BTreeMap<u32, Vec<String>> = ours
+            .text
+            .lines()
+            .filter(|l| {
+                l.starts_with("| ") && !l.starts_with("| 行 |") && !l.starts_with("| --- |")
+            })
+            .map(|l| {
+                let (_, cells) = markdown_cells(l);
+                let row: u32 = cells[0].trim_end_matches("（隐藏的行）").parse().unwrap();
+                (row, cells[1..].to_vec())
+            })
+            .collect();
+        let (mut theirs, mut mine) = (vec![], vec![]);
+        for l in body.lines().filter(|l| {
+            l.split_once(". |")
+                .is_some_and(|(n, _)| n.chars().all(|c| c.is_ascii_digit()))
+        }) {
+            let (n, cells) = markdown_cells(l);
+            let k: usize = n.unwrap().parse().unwrap();
+            let row = g.rows[k].row;
+            if Some(row) == ours.header_row {
+                continue; // 本引擎当表头的那行不在 table 视图里
+            }
+            theirs.push(cells);
+            mine.push(ours_by_row.get(&row).cloned().unwrap_or_default());
+        }
+        compare_cells(
+            &format!("{path}「{name}」table_query"),
+            &theirs,
+            &mine,
+            kinds,
+            odd,
+        );
+        seen += 1;
+    }
+    // Pith sheet_text ↔ text
+    if let Some(body) = section(saved, "pith content.rs · sheet_text")
+        && !body.starts_with("错误")
+    {
+        let theirs = tab_sheets(body);
+        let ours = tab_sheets(&book.text().unwrap());
+        let names =
+            |x: &[(String, Vec<Vec<String>>)]| x.iter().map(|s| s.0.clone()).collect::<Vec<_>>();
+        if names(&theirs) != names(&ours) {
+            odd.push(format!(
+                "{path} sheet_text：表不一样，旧 {:?}，新 {:?}",
+                names(&theirs),
+                names(&ours)
+            ));
+        }
+        for ((name, t), (_, o)) in theirs.iter().zip(&ours) {
+            compare_cells(&format!("{path}「{name}」sheet_text"), t, o, kinds, odd);
+        }
+        seen += 1;
+    }
+
+    seen
 }

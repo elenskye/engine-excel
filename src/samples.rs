@@ -35,6 +35,10 @@ pub fn all() -> Vec<Sample> {
         x("bad/not-a-sheet.docx", not_a_sheet(), false),
         x("bad/damaged.xlsx", damaged_xlsx(), false),
         x("bad/no-workbook.xlsx", no_workbook_xlsx(), false),
+        x("old/report2003.xls", xml2003_xls(), false),
+        x("old/gbk2003.xml", xml2003_gbk(), false),
+        x("web/table.xls", web_table_xls(), false),
+        x("web/single-file.xls", web_mht_xls(), false),
     ];
     out.extend(
         csv_samples()
@@ -931,6 +935,131 @@ fn col_letters(mut col: u32) -> String {
         col = (col - 1) / 26;
     }
     out.iter().rev().collect()
+}
+
+// ---------- Excel 2003 的 XML、冒充 .xls 的网页 ----------
+
+/// Excel 2003 的 XML 表格，照 Excel 另存「XML 电子表格 2003」的写法：样式（日期、百分比、时间）、合并的标题、
+/// 隐藏的行和列、R1C1 的公式（相对、绝对、范围、别的表）、布尔、错误、富文本、`ss:Index` 跳格；第二张表隐藏、
+/// 设了保护。
+pub fn xml2003_xls() -> Vec<u8> {
+    r#"<?xml version="1.0"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:html="http://www.w3.org/TR/REC-html40">
+ <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
+  <Author>样本</Author>
+ </DocumentProperties>
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal">
+   <Alignment ss:Vertical="Bottom"/>
+   <Font ss:FontName="宋体" x:CharSet="134" ss:Size="11"/>
+  </Style>
+  <Style ss:ID="s62"><NumberFormat ss:Format="Short Date"/></Style>
+  <Style ss:ID="s63"><NumberFormat ss:Format="0.0%"/></Style>
+  <Style ss:ID="s64"><NumberFormat ss:Format="Short Time"/></Style>
+  <Style ss:ID="s65"><Font ss:Bold="1"/></Style>
+ </Styles>
+ <Worksheet ss:Name="开销">
+  <Table ss:ExpandedColumnCount="5" ss:ExpandedRowCount="10" x:FullColumns="1" x:FullRows="1">
+   <Column ss:Width="80"/>
+   <Column ss:Index="5" ss:Hidden="1" ss:AutoFitWidth="0"/>
+   <Row>
+    <Cell ss:MergeAcross="3" ss:StyleID="s65"><Data ss:Type="String">二〇二六年开销</Data></Cell>
+   </Row>
+   <Row ss:Index="3">
+    <Cell><Data ss:Type="String">项目</Data></Cell>
+    <Cell><Data ss:Type="String">金额</Data></Cell>
+    <Cell><Data ss:Type="String">日期</Data></Cell>
+    <Cell><Data ss:Type="String">占比</Data></Cell>
+    <Cell><Data ss:Type="String">备注</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">房租</Data></Cell>
+    <Cell><Data ss:Type="Number">3000</Data></Cell>
+    <Cell ss:StyleID="s62"><Data ss:Type="DateTime">2026-10-01T00:00:00.000</Data></Cell>
+    <Cell ss:StyleID="s63" ss:Formula="=RC[-2]/R9C2"><Data ss:Type="Number">0.92293493308721737</Data></Cell>
+    <Cell><Data ss:Type="String">押一付三</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">水电</Data></Cell>
+    <Cell><Data ss:Type="Number">120.5</Data></Cell>
+    <Cell ss:StyleID="s62"><Data ss:Type="DateTime">2026-10-05T00:00:00.000</Data></Cell>
+    <Cell ss:StyleID="s63" ss:Formula="=RC[-2]/R9C2"><Data ss:Type="Number">3.7071219812336566E-2</Data></Cell>
+   </Row>
+   <Row ss:Hidden="1">
+    <Cell><Data ss:Type="String">隐藏的一行</Data></Cell>
+    <Cell><Data ss:Type="Number">1</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><ss:Data ss:Type="String" xmlns="http://www.w3.org/TR/REC-html40"><B>网</B><Font>费</Font></ss:Data></Cell>
+    <Cell><Data ss:Type="Number">80</Data></Cell>
+    <Cell ss:Index="5"><Data ss:Type="String">两个月&#10;一起交</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">交了吗</Data></Cell>
+    <Cell><Data ss:Type="Boolean">1</Data></Cell>
+    <Cell ss:StyleID="s64"><Data ss:Type="DateTime">1899-12-31T06:30:00.000</Data></Cell>
+    <Cell ss:Formula="=1/0"><Data ss:Type="Error">#DIV/0!</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">合计</Data></Cell>
+    <Cell ss:Formula="=SUBTOTAL(9,R[-5]C:R[-2]C)"><Data ss:Type="Number">3250.5</Data></Cell>
+    <Cell ss:Formula="=备用!R1C2*2"><Data ss:Type="Number">14</Data></Cell>
+   </Row>
+   <Row>
+    <Cell><Data ss:Type="String">编号</Data></Cell>
+    <Cell><Data ss:Type="String">007</Data></Cell>
+   </Row>
+  </Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+   <Selected/>
+   <Panes><Pane><Number>3</Number><ActiveRow>3</ActiveRow></Pane></Panes>
+   <ProtectObjects>False</ProtectObjects>
+   <ProtectScenarios>False</ProtectScenarios>
+  </WorksheetOptions>
+ </Worksheet>
+ <Worksheet ss:Name="备用" ss:Protected="1">
+  <Table>
+   <Row><Cell><Data ss:Type="String">七</Data></Cell><Cell><Data ss:Type="Number">7</Data></Cell></Row>
+  </Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+   <Visible>SheetHidden</Visible>
+   <ProtectObjects>True</ProtectObjects>
+   <ProtectScenarios>True</ProtectScenarios>
+  </WorksheetOptions>
+ </Worksheet>
+</Workbook>
+"#
+    .as_bytes()
+    .to_vec()
+}
+
+/// 网站导出的那种：开头声明 gb2312、整份 GBK 编码，只有一张表、没有样式。
+pub fn xml2003_gbk() -> Vec<u8> {
+    let text = r#"<?xml version="1.0" encoding="gb2312"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+<Worksheet ss:Name="统计表"><Table>
+<Row><Cell><Data ss:Type="String">城市</Data></Cell><Cell><Data ss:Type="String">金额</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">示例市</Data></Cell><Cell><Data ss:Type="Number">48200</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">样本市</Data></Cell><Cell><Data ss:Type="Number">61500</Data></Cell></Row>
+</Table></Worksheet></Workbook>
+"#;
+    encoding_rs::GBK.encode(text).0.into_owned()
+}
+
+/// 冒充 .xls 的网页：HTML 表格，gb2312。
+pub fn web_table_xls() -> Vec<u8> {
+    let text = "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">\r\n<head><meta http-equiv=Content-Type content=\"text/html; charset=gb2312\"></head>\r\n<body><table border=1><tr><td>城市</td><td>金额</td></tr><tr><td>示例市</td><td>48200</td></tr></table></body></html>\r\n";
+    encoding_rs::GBK.encode(text).0.into_owned()
+}
+
+/// Excel 存成「单个文件网页」（.mht）再改名 .xls 的。
+pub fn web_mht_xls() -> Vec<u8> {
+    b"MIME-Version: 1.0\r\nX-Document-Type: Workbook\r\nContent-Type: multipart/related; boundary=\"----=_NextPart_01\"\r\n\r\n------=_NextPart_01\r\nContent-Type: text/html; charset=\"us-ascii\"\r\n\r\n<html></html>\r\n".to_vec()
 }
 
 // ---------- CSV ----------

@@ -2,7 +2,7 @@
 name = "engine-excel"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Pith、Pomelo 共用的表格引擎：读、查、找、改单元格和行、新建表；公式交给 Excel 重算"
 license = "UNLICENSED"
 publish = false
@@ -13,8 +13,11 @@ samples = []
 
 [dependencies]
 calamine = "^0.38.0"
-chardetng = "^0.1.17"
 encoding_rs = "^0.8.44"
+# engine-core v0.3.0（feature encoding：CSV 的编码）的 tag 推上 GitHub 之前先指本机（总仓库 docs/decisions/0009；
+# 还没推的 tag 用不了 [patch]）。推上去以后换回：
+# engine-core = { git = "https://github.com/elenskye/engine-core", tag = "v0.3.0", features = ["encoding"] }
+engine-core = { path = "../engine-core", features = ["encoding"] }
 memchr = "^2.8.3"
 quick-xml = "^0.42.0"
 serde = { version = "^1.0.229", features = ["derive"] }

@@ -197,6 +197,48 @@ pub fn parse_date(s: &str) -> Option<f64> {
     Some(x)
 }
 
+/// `2026-10-01T12:00:00.000` → 1900 年起算的序号。Excel 把只有时间的写成 `1899-12-31T06:00:00.000`（序号 0），
+/// 1900-03-01 之前的照 Excel 的算法（1900 年当闰年）。
+pub(crate) fn iso_serial(s: &str) -> Option<f64> {
+    let s = s.trim();
+    if let Some(x) = parse_date(s) {
+        return Some(x);
+    }
+    let (date, time) = s.split_once('T').unwrap_or((s, ""));
+    let p: Vec<i64> = date
+        .split('-')
+        .map(|x| x.parse().ok())
+        .collect::<Option<_>>()?;
+    if p.len() != 3 {
+        return None;
+    }
+    let (y, m, d) = (p[0], p[1] as u32, p[2] as u32);
+    // 1900-02-29 历法上没有，只有 Excel 的序号 60（1900 年当闰年）会被别的程序写成它
+    let day = if (y, m, d) == (1900, 2, 29) {
+        60
+    } else if civil_from_days(days_from_civil(y, m, d)) != (y, m, d) {
+        return None;
+    } else {
+        days_from_civil(y, m, d) - days_from_civil(1899, 12, 31)
+    };
+    if !(0..=60).contains(&day) {
+        return None;
+    }
+    let mut x = day as f64;
+    if !time.is_empty() {
+        let bits: Vec<f64> = time
+            .trim_end_matches('Z')
+            .split(':')
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?;
+        if bits.len() >= 2 {
+            x += (bits[0] * 3600.0 + bits[1] * 60.0 + bits.get(2).copied().unwrap_or(0.0))
+                / 86_400.0;
+        }
+    }
+    Some(x)
+}
+
 /// 1970-01-01 起的天数（Howard Hinnant 的算法，Pomelo `modules/common.rs` 同一份）。
 pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = y - (m <= 2) as i64;
@@ -333,6 +375,17 @@ mod tests {
             (date_text(-1.0, false), date_text(3e6, false)),
             (None, None)
         );
+    }
+
+    #[test]
+    fn iso_dates_as_excel_counts_them() {
+        assert_eq!(iso_serial("2026-10-01T00:00:00.000"), Some(46296.0));
+        assert_eq!(iso_serial("1899-12-31T06:00:00.000"), Some(0.25));
+        assert_eq!(iso_serial("1900-01-01T00:00:00"), Some(1.0));
+        assert_eq!(iso_serial("1900-02-28T00:00:00.000"), Some(59.0));
+        assert_eq!(iso_serial("1900-02-29T00:00:00"), Some(60.0)); // Excel 的序号 60，别的程序照它写
+        assert_eq!(iso_serial("1901-02-29"), None);
+        assert_eq!(iso_serial("1900-03-01"), Some(61.0));
     }
 
     #[test]

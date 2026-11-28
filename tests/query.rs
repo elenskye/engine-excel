@@ -4,9 +4,7 @@
 
 mod common;
 
-use common::{
-    EXPECTED, all_samples, compare_cells, markdown_cells, pomelo_tables, saved, section, tab_sheets,
-};
+use common::{EXPECTED, all_samples, saved, section};
 use engine_excel::{Book, Cond, Op, Open, Read, SheetKind, View, samples};
 use std::collections::BTreeMap;
 
@@ -439,7 +437,7 @@ fn shared_formulas_when_starting_below_the_master() {
                 .unwrap();
             assert_eq!(
                 one.rows,
-                [row.clone()],
+                std::slice::from_ref(row),
                 "「{}」第 {} 行",
                 info.name,
                 row.row
@@ -603,6 +601,11 @@ fn same_as_pomelo_read_rows() {
 
 /// 和旧代码不同的格子，每一类都写在 DIFF.md（`tests/fixtures/baseline/DIFF.md`）里。
 const KINDS: &[&str] = &[
+    common::CSV_ENCODING,
+    common::CSV_CR,
+    common::CSV_POMELO_SEP,
+    common::ODS_DATES,
+    "格子里的换行统一成 \\n（Pith 留着 CSV 原样的 \\r\\n）",
     "没存结果的公式写「待 Excel 重算」",
     "日期写成日期（旧代码经 calamine 写序号）",
     "百分比写成 12.5%（旧代码写 0.125）",
@@ -623,106 +626,11 @@ fn same_as_old_tables() {
     let mut odd: Vec<String> = vec![];
     let mut seen = 0;
     for (path, bytes) in all_samples() {
-        if !path.ends_with(".xlsx") {
-            continue;
-        }
         let saved = saved(&path);
         let Ok(book) = Book::open(&bytes, &Open::new(&path)) else {
             continue;
         };
-        // Pomelo read_table ↔ grid（Pomelo 不留没内容的表）
-        if let Some(body) = section(&saved, "pomelo office.rs · read_table")
-            && !body.starts_with("错误")
-        {
-            for (name, theirs) in pomelo_tables(body) {
-                let g = book.grid(&name).unwrap();
-                let ours: Vec<Vec<String>> = g.rows.iter().map(|r| r.cells.clone()).collect();
-                compare_cells(
-                    &format!("{path}「{name}」read_table"),
-                    &theirs,
-                    &ours,
-                    &mut kinds,
-                    &mut odd,
-                );
-                seen += 1;
-            }
-        }
-        // Pomelo table_query rows ↔ table 视图：Pomelo 的第一行有内容的当表头、数据行从 1 数；本引擎用物理行号、
-        // 猜的表头。按「第几行有内容的」对上再比格子。
-        if let Some(body) = section(&saved, "pomelo office.rs · table_query rows")
-            && !body.starts_with("错误")
-        {
-            let name = body
-                .split_once('「')
-                .and_then(|(_, r)| r.split_once('」'))
-                .map(|(n, _)| n)
-                .unwrap();
-            let g = book.grid(name).unwrap();
-            let ours = book
-                .read(&Read {
-                    sheet: name.into(),
-                    view: View::Table,
-                    limit: Some(1000),
-                    max_chars: Some(100_000),
-                    ..Read::default()
-                })
-                .unwrap();
-            let ours_by_row: BTreeMap<u32, Vec<String>> = ours
-                .text
-                .lines()
-                .filter(|l| {
-                    l.starts_with("| ") && !l.starts_with("| 行 |") && !l.starts_with("| --- |")
-                })
-                .map(|l| {
-                    let (_, cells) = markdown_cells(l);
-                    let row: u32 = cells[0].trim_end_matches("（隐藏的行）").parse().unwrap();
-                    (row, cells[1..].to_vec())
-                })
-                .collect();
-            let (mut theirs, mut mine) = (vec![], vec![]);
-            for l in body.lines().filter(|l| {
-                l.split_once(". |")
-                    .is_some_and(|(n, _)| n.chars().all(|c| c.is_ascii_digit()))
-            }) {
-                let (n, cells) = markdown_cells(l);
-                let k: usize = n.unwrap().parse().unwrap();
-                let row = g.rows[k].row;
-                if Some(row) == ours.header_row {
-                    continue; // 本引擎当表头的那行不在 table 视图里
-                }
-                theirs.push(cells);
-                mine.push(ours_by_row.get(&row).cloned().unwrap_or_default());
-            }
-            compare_cells(
-                &format!("{path}「{name}」table_query"),
-                &theirs,
-                &mine,
-                &mut kinds,
-                &mut odd,
-            );
-            seen += 1;
-        }
-        // Pith sheet_text ↔ text
-        if let Some(body) = section(&saved, "pith content.rs · sheet_text")
-            && !body.starts_with("错误")
-        {
-            let theirs = tab_sheets(body);
-            let ours = tab_sheets(&book.text().unwrap());
-            let names = |x: &[(String, Vec<Vec<String>>)]| {
-                x.iter().map(|s| s.0.clone()).collect::<Vec<_>>()
-            };
-            assert_eq!(names(&theirs), names(&ours), "{path}");
-            for ((name, t), (_, o)) in theirs.iter().zip(&ours) {
-                compare_cells(
-                    &format!("{path}「{name}」sheet_text"),
-                    t,
-                    o,
-                    &mut kinds,
-                    &mut odd,
-                );
-            }
-            seen += 1;
-        }
+        seen += common::compare_with_old(&path, &book, &saved, &mut kinds, &mut odd);
     }
     assert!(seen > 20, "{seen}");
     assert!(odd.is_empty(), "归不了类的差别：\n{}", odd.join("\n"));

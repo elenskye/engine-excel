@@ -86,12 +86,11 @@ fn ref_at(chars: &[char], at: usize) -> Option<(Ref, usize)> {
             .is_some_and(|c| word_char(*c) || *c == '(' || *c == '!')
     };
     if let Some((a, n)) = cell_at(chars, at) {
-        if chars.get(at + n) == Some(&':') {
-            if let Some((b, m)) = cell_at(chars, at + n + 1) {
-                if ends(at + n + 1 + m) {
-                    return Some((Ref::Two(a, b), n + 1 + m));
-                }
-            }
+        if chars.get(at + n) == Some(&':')
+            && let Some((b, m)) = cell_at(chars, at + n + 1)
+            && ends(at + n + 1 + m)
+        {
+            return Some((Ref::Two(a, b), n + 1 + m));
         }
         return ends(at + n).then_some((Ref::One(a), n));
     }
@@ -120,21 +119,19 @@ fn ref_at(chars: &[char], at: usize) -> Option<(Ref, usize)> {
         Some(((n, abs), i - start))
     };
     for digits in [true, false] {
-        if let Some((a, n)) = part(at, digits) {
-            if chars.get(at + n) == Some(&':') {
-                if let Some((b, m)) = part(at + n + 1, digits) {
-                    if ends(at + n + 1 + m) {
-                        return Some((
-                            if digits {
-                                Ref::Rows(a, b)
-                            } else {
-                                Ref::Cols(a, b)
-                            },
-                            n + 1 + m,
-                        ));
-                    }
-                }
-            }
+        if let Some((a, n)) = part(at, digits)
+            && chars.get(at + n) == Some(&':')
+            && let Some((b, m)) = part(at + n + 1, digits)
+            && ends(at + n + 1 + m)
+        {
+            return Some((
+                if digits {
+                    Ref::Rows(a, b)
+                } else {
+                    Ref::Cols(a, b)
+                },
+                n + 1 + m,
+            ));
         }
     }
     None

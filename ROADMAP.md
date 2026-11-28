@@ -1,6 +1,6 @@
 # ROADMAP
 
-现在：**v0.2.0 读与查，Phase 1–3 做完**（2026-11-27、11-28，站主让本机 Claude 直接做）：样本、旧代码对照、读 .xlsx、流式的读与查。下一步 Phase 4「CSV 和旧格式」。
+现在：**v0.2.0 读与查，Phase 1–4 做完**（2026-11-27、11-28，站主让本机 Claude 直接做）：样本、旧代码对照、读 .xlsx、流式的读与查、CSV 和旧格式。Numbers 写好了、还没在这台 Mac 上真跑通（等站主点掉 Numbers 第一次打开的欢迎页，见 `HANDOFF.md`）。下一步 Phase 5「工具包和 find」。
 
 分工见 `CLAUDE.md`「二」：Codex 在本机实施，本机 Claude 审核、commit、打 tag；云端 Claude 不做本引擎。设计见 `docs/design.md`，范围见 `docs/decisions/0001`。
 
@@ -9,7 +9,7 @@
 | 版本 | 内容 | 在哪个仓库 | 状态 |
 | --- | --- | --- | --- |
 | v0.1.0 | 计划、设计稿、骨架 | engine-excel | 完成（没打 tag） |
-| v0.2.0 | **读与查**：值、公式和上次的结果、日期和百分比；大表按需查（按行号、按条件）；CSV（编码、分隔符）；.xls、.xlsb、.ods、Numbers 只读；`excel_find`（表名 + 单元格 + 表头）；工具包和命令行 | engine-excel | Phase 1–3 完成，Phase 4 起待做 |
+| v0.2.0 | **读与查**：值、公式和上次的结果、日期和百分比；大表按需查（按行号、按条件）；CSV（编码、分隔符）；.xls、.xlsb、.ods、Numbers 只读；`excel_find`（表名 + 单元格 + 表头）；工具包和命令行 | engine-excel | Phase 1–4 完成（Numbers 待真跑），Phase 5 起待做 |
 | v0.3.0 | **改与建**：改单元格（样式原样）；增删行（别的表里的公式、合并格、条件格式跟着移）；新建表；写出前用 calamine 独立核对；借本机 Excel 的重算验收 | engine-excel | 大纲 |
 | v0.4.0 | **接 Pomelo**：`youzi/excel.rs`（读、改、建）、`youzi/office.rs` 的读表和大表查询换成引擎 | Pomelo 为主，引擎补接口 | 大纲 |
 | v0.5.0 | **接 Pith**：`research/content.rs` 的读表和 CSV 换成引擎 | Pith 为主，引擎补接口 | 大纲 |
@@ -28,8 +28,8 @@ Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.m
 | 1 骨架、样本与对照（完成） | 依赖（`zip`、`quick-xml`、`calamine`、`encoding_rs`、`chardetng`、`serde`、`serde_json`，登记 `THIRD_PARTY.md`）；`samples` feature：搬 Pomelo 的 `sample_xlsx`、Pith 的 `platform_xlsx`，再拼设计稿 §9 列的那些；`examples/make_samples` 写出到 `samples/out/`；借本机 Excel 把生成的样本另存成 .xls、.xlsb、.ods，加一份 Excel 自己存的 .xlsx，提交进 `samples/fixed/`，来源写进 `samples/README.md`。**搬之前**先把旧代码（Pomelo `excel.rs` 的读、`office.rs` 的表格部分，Pith `content.rs` 的表格和 CSV）原样复制进 `tests/baseline/`，只补最少的垫片，在样本和真实副本上跑一遍存成对照（样本的进 `tests/fixtures/baseline/`，真实副本的只放 `local/baseline/`）；真实文件批量核对的骨架（`#[ignore]`，`ENGINE_EXCEL_REAL` 指向 `local/`） | 样本能生成；固定样本提交了；对照存好；`check.sh` 两种配置都过 |
 | 2 读 .xlsx（完成） | `Book::open`（按内容认格式；不是表格、损坏、加了密码、太大分开报；每个部件解压后的上限）；共享字符串（富文本、注音）、样式、日期（1900 / 1904、1900 年的闰年错）、百分比、数字的浮点误差、公式（共享公式平移、数组公式、`_xlfn.`）和「结果待 Excel 重算」；隐藏、保护、合并、不能改的地方、图表页；`outline`；表头的猜法；`Error` 枚举（中文 `Display`）；用 calamine 逐格独立核对 | `outline` 和带地址的读法和 Pomelo 的对照逐字段一样；每份样本每一格和 calamine 读出的值一致；真实副本也跑一遍 |
 | 3 读与查（完成） | `read` 的 `cells`、`table` 两种视图；`rows`、`columns`、`where`（设计稿 §5）；`limit`、`max_chars`、`next`；`grid`、`text`（Pith 原来的样子）；`Cancel` 逐行检查；用 10 万行的样本量时间和内存，定要不要流式读（写成决定；站主定流式读，`docs/decisions/0003`） | Pomelo `read_rows`、`table_query` 和 Pith `sheet_text` 的对照一样（行号、日期的差别写进 `DIFF.md`）；10 万行的数字记进 `HANDOFF.md` |
-| 4 CSV 和旧格式 | CSV 的编码：engine-txt 的那套编码识别搬进 engine-core（feature `encoding`，engine-core 升 v0.3.0、打 tag；站主 2026-11-28 定），本引擎从这一期起依赖 engine-core，engine-txt 在它自己的版本里换过去（站主同意这次一起改）；分隔符照 Pith `csv_rows`；.xls、.xlsb、.ods 经 calamine；Excel 2003 的 XML 表格自己读、HTML 冒充的 .xls 报「这是网页」（站主定）；Numbers 借本机的 Numbers 导出 .xlsx 再读（站主已装，写成决定），非 Mac 交 `Unsupported` | 每种编码的 CSV 样本解对，GBK、Big5 不乱码；Pith `csv_rows`、Pomelo `parse_csv` 的测试照样过；固定样本读出的值和它们的 .xlsx 原件一样；`cargo check --target aarch64-unknown-linux-gnu --all-targets` 过 |
-| 5 工具包和 find（等 engine-core v0.2.0） | 钉 engine-core 的 tag；`tools/excel_outline.json`、`excel_read.json`、`excel_find.json`（说明、参数、出错、例子）；`Toolkit` 实现；`src/bin/engine-excel.rs` 命令行；`excel_find`（设计稿 §4 的位置）；`where` 的文字比较换成 engine-core 的归一化；`docs/toolkit.md` 定稿 | 清单过 engine-core 的自检；命令行 `tools`、`describe`、`call` 跑通；find 在样本上整句、按词、简繁、全角、按显示的日期、公式里、隐藏的表里都命中，位置和表头对 |
+| 4 CSV 和旧格式（完成；Numbers 待真跑） | CSV 的编码：engine-txt 的那套编码识别搬进 engine-core（feature `encoding`，engine-core 升 v0.3.0、打 tag；站主 2026-11-28 定），本引擎从这一期起依赖 engine-core，engine-txt 在它自己的版本里换过去（站主同意这次一起改）；分隔符照 Pith `csv_rows`；.xls、.xlsb、.ods 经 calamine；Excel 2003 的 XML 表格自己读、HTML 冒充的 .xls 报「这是网页」（站主定）；Numbers 借本机的 Numbers 导出 .xlsx 再读（站主已装，写成决定），非 Mac 交 `Unsupported` | 每种编码的 CSV 样本解对，GBK、Big5 不乱码；Pith `csv_rows`、Pomelo `parse_csv` 的测试照样过；固定样本读出的值和它们的 .xlsx 原件一样；`cargo check --target aarch64-unknown-linux-gnu --all-targets` 过 |
+| 5 工具包和 find（engine-core 已有 v0.3.0） | 钉 engine-core 的 tag（v0.3.0 推上去以后把 `Cargo.toml` 的本机路径换回 git tag）；`tools/excel_outline.json`、`excel_read.json`、`excel_find.json`（说明、参数、出错、例子）；`Toolkit` 实现；`src/bin/engine-excel.rs` 命令行；`excel_find`（设计稿 §4 的位置）；`where` 的文字比较换成 engine-core 的归一化；`docs/toolkit.md` 定稿 | 清单过 engine-core 的自检；命令行 `tools`、`describe`、`call` 跑通；find 在样本上整句、按词、简繁、全角、按显示的日期、公式里、隐藏的表里都命中，位置和表头对 |
 | 6 收尾 | README、`CHANGELOG.md`、`HANDOFF.md`；真实副本批量核对一遍（读、查、找） | `./scripts/check.sh` 过；打 tag `v0.2.0` |
 
 ## 之后的版本（大纲，开工前细化成 Phase 表、站主看过再做）
@@ -45,7 +45,7 @@ Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.m
 
 要站主亲自看、亲自做的，不挡开发：
 
-- [ ] v0.2.0：在终端里用 `engine-excel call excel_read` 读一份自己的 Excel 副本，值、日期、百分比、公式读起来对；读一份 GBK 的 CSV 不乱码。
+- [ ] v0.2.0：在终端里用 `engine-excel call excel_read` 读一份自己的 Excel 副本，值、日期、百分比、公式读起来对；读一份 GBK 的 CSV 不乱码；读一份自己的 .numbers（会借 Numbers 导出，第一次要允许控制 Numbers）。
 - [ ] v0.3.0：改过、新建的文件在 Excel 里打开不弹「修复」；公式重算后的结果对；加的行样子跟上面一行一样。
 - [ ] v0.4.0：柚子读、提议、写入 Excel 照常；大表按行号、按条件查得到。
 - [ ] v0.5.0：Pith 研究里下载到的表格、CSV 取出的正文和以前一样（日期变成看得懂的样子）。
