@@ -491,3 +491,44 @@ fn same_as_pomelo_field_by_field() {
         .collect();
     assert_eq!(diffs, expected);
 }
+
+#[test]
+fn outline_lists_at_most_twenty_areas() {
+    // 真实文件里有 5 万个合并格的空表（57893-many-merges.xlsx）：概况只列前 20 处（按位置排），写一共几处
+    let merged: Vec<Area> = (1..=25)
+        .rev()
+        .map(|r| Area {
+            first_col: 1,
+            first_row: r,
+            last_col: 2,
+            last_row: r,
+        })
+        .collect();
+    let first: Vec<String> = (1..=20).map(|r| format!("A{r}:B{r}")).collect();
+    let mut o = engine_excel::SheetOutline {
+        name: "表".into(),
+        kind: SheetKind::Worksheet,
+        visibility: Visibility::Visible,
+        protected: false,
+        rows: 0,
+        last_row: 0,
+        last_col: 0,
+        hidden_rows: 0,
+        hidden_cols: vec![],
+        merged,
+        arrays: vec![],
+        header_row: None,
+        header: vec![],
+        fixed: vec![],
+    };
+    assert_eq!(
+        o.text(),
+        format!("- 「表」空的；合并的格子 {} 等 25 处", first.join("、"))
+    );
+    o.merged.truncate(3);
+    o.merged.reverse();
+    assert_eq!(
+        o.text(),
+        "- 「表」空的；合并的格子 A23:B23、A24:B24、A25:B25"
+    );
+}

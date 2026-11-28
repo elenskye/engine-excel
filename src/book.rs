@@ -629,6 +629,24 @@ impl Outline {
     }
 }
 
+/// 概况里最多列几块合并格、数组公式；多的只写一共几处（全部在 `merged`、`arrays` 里）。
+const AREAS_SHOWN: usize = 20;
+
+fn areas_text(areas: &[Area]) -> String {
+    let mut sorted = areas.to_vec();
+    sorted.sort_by_key(|a| (a.first_row, a.first_col));
+    let shown: Vec<String> = sorted
+        .iter()
+        .take(AREAS_SHOWN)
+        .map(Area::to_string)
+        .collect();
+    if areas.len() > AREAS_SHOWN {
+        format!("{} 等 {} 处", shown.join("、"), areas.len())
+    } else {
+        shown.join("、")
+    }
+}
+
 impl SheetOutline {
     pub fn text(&self) -> String {
         let mut notes = vec![];
@@ -662,7 +680,11 @@ impl SheetOutline {
             SheetKind::Worksheet => {}
         }
         if self.last_row == 0 {
-            return format!("- 「{}」空的{notes}", self.name);
+            let mut line = format!("- 「{}」空的{notes}", self.name);
+            if !self.merged.is_empty() {
+                line.push_str(&format!("；合并的格子 {}", areas_text(&self.merged)));
+            }
+            return line;
         }
         let mut line = format!(
             "- 「{}」{} 行，到第 {} 行、{} 列{notes}",
@@ -685,21 +707,13 @@ impl SheetOutline {
         if !self.merged.is_empty() {
             line.push_str(&format!(
                 "；合并的格子 {}（只改左上角那格）",
-                self.merged
-                    .iter()
-                    .map(Area::to_string)
-                    .collect::<Vec<_>>()
-                    .join("、")
+                areas_text(&self.merged)
             ));
         }
         if !self.arrays.is_empty() {
             line.push_str(&format!(
                 "；数组公式 {}（不能改）",
-                self.arrays
-                    .iter()
-                    .map(Area::to_string)
-                    .collect::<Vec<_>>()
-                    .join("、")
+                areas_text(&self.arrays)
             ));
         }
         if self.hidden_rows > 0 {

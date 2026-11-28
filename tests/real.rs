@@ -6,13 +6,15 @@
 //!
 //! 每份：认格式、读进来、`outline`、每张表和 calamine 逐格对；流式读（开头、中间、最后几行）和整张读一样；
 //! `grid`、`text` 和 Pomelo `read_table`、`table_query`，Pith `sheet_text`、`csv_rows` 的旧输出逐格比（差别按
-//! DIFF.md 归类）。报告写进 `local/real-report.txt`。.numbers 要借本机 Numbers 导出，加 `ENGINE_EXCEL_NUMBERS=1` 才读。
+//! DIFF.md 归类）。查和找（v0.2 Phase 6）：每张表抽几格，用它显示的文字回头找（只在这一格里找要落在这一格；整份找要
+//! 找得到它；换成全角也找得到），再用 `where` 查回这一行（`contains` 和 `=`）；整份找一个没有的词，记最慢的一份。
+//! 报告写进 `local/real-report.txt`。.numbers 要借本机 Numbers 导出，加 `ENGINE_EXCEL_NUMBERS=1` 才读。
 #![cfg(feature = "samples")]
 
 mod common;
 
 use engine_excel::verify::against_calamine;
-use engine_excel::{Book, Format, Open, Read, SheetKind};
+use engine_excel::{Book, Cond, FindScope, Format, Op, Open, Query, Read, SheetKind, Visibility};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -52,6 +54,7 @@ fn real_copies() {
     let mut report = String::new();
     let (mut read, mut refused, mut problems, mut pomelo_lines) = (0, 0, 0, 0);
     let (mut stream_bad, mut kinds, mut odd) = (0, BTreeMap::new(), 0usize);
+    let mut fq = FindStats::default();
     for path in real_files(&root) {
         let rel = path
             .strip_prefix(&root)
@@ -182,6 +185,8 @@ fn real_copies() {
                         report.push_str(&format!("……归不了类的还有 {} 处\n", wrong.len() - 5));
                     }
                 }
+                // 查和找
+                find_and_query(&rel, &book, &sheets, &mut fq, &mut report);
                 // 另一个读法逐格核对只对 .xlsx 有意义（别的格式本来就是 calamine 读的，CSV 它读不了）
                 if !matches!(book.format, Format::Xlsx | Format::Xlsm) {
                     if let Some(c) = &book.csv {
@@ -206,10 +211,192 @@ fn real_copies() {
     }
     let summary = format!(
         "读了 {read} 份，没读（报错或还不支持）{refused} 份，和 calamine 对不上 {problems} 处，和 Pomelo 的读法不同 {pomelo_lines} 行；\
-         流式读和整张读不一样 {stream_bad} 处；grid、text 和旧代码不同、归不了类 {odd} 处，归了类的 {kinds:?}\n"
+         流式读和整张读不一样 {stream_bad} 处；grid、text 和旧代码不同、归不了类 {odd} 处，归了类的 {kinds:?}\n{}\n",
+        fq.summary()
     );
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("local/real-report.txt");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     std::fs::write(&out, format!("{summary}{report}")).unwrap();
     println!("{summary}报告：{}", out.display());
+}
+
+/// 查和找的统计。
+#[derive(Default)]
+struct FindStats {
+    cells: usize,
+    /// 只在这一格里找：没找到，或落到别的格子。
+    misplaced: usize,
+    /// 整份找：没找到这一格（没截断时）。
+    missing: usize,
+    /// 换成全角：没找到。
+    wide: usize,
+    /// 隐藏的表里的命中没标「隐藏的表」。
+    unmarked: usize,
+    /// where contains / = 没列出这一行。
+    contains_bad: usize,
+    equal_bad: usize,
+    /// 整份找一个没有的词：最慢的一份（毫秒、文件）。
+    slowest: (u128, String),
+    total_ms: u128,
+}
+
+impl FindStats {
+    fn summary(&self) -> String {
+        format!(
+            "找：抽了 {} 格，只在这一格里找落错或没找到 {}，整份找漏掉 {}，换成全角找不到 {}，隐藏的表没标 {}；\
+             查：contains 没列出 {}，= 没列出 {}；整份找一个没有的词一共 {} ms，最慢 {} ms（{}）",
+            self.cells,
+            self.misplaced,
+            self.missing,
+            self.wide,
+            self.unmarked,
+            self.contains_bad,
+            self.equal_bad,
+            self.total_ms,
+            self.slowest.0,
+            self.slowest.1
+        )
+    }
+}
+
+/// ASCII 换成全角（`３０００`、`ＡＢＣ`）。
+fn wide(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '!'..='~' => char::from_u32(c as u32 + 0xFEE0).unwrap_or(c),
+            c => c,
+        })
+        .collect()
+}
+
+fn find_and_query(
+    rel: &str,
+    book: &Book,
+    sheets: &[engine_excel::Sheet],
+    st: &mut FindStats,
+    report: &mut String,
+) {
+    let mut notes = vec![];
+    for s in sheets {
+        if s.kind == SheetKind::Chart || s.rows.is_empty() {
+            continue;
+        }
+        // 每张表抽 6 行，每行取一格（列跟着轮换），显示的文字 1–60 字
+        let n = s.rows.len();
+        for k in 0..6usize {
+            let r = &s.rows[(k * n / 6).min(n - 1)];
+            let filled: Vec<_> = r
+                .cells
+                .iter()
+                .filter(|c| {
+                    let t = c.display();
+                    let t = t.trim();
+                    !t.is_empty()
+                        && t.chars().count() <= 60
+                        && !engine_core::find::normalize(t).text.is_empty()
+                })
+                .collect();
+            if filled.is_empty() {
+                continue;
+            }
+            let c = filled[k % filled.len()];
+            let shown = c.display();
+            let text = shown.trim();
+            let cell = engine_excel::addr::cell_name(c.col, r.row);
+            st.cells += 1;
+            let one = FindScope {
+                sheets: vec![s.name.clone()],
+                range: Some(cell.clone()),
+                ..FindScope::default()
+            };
+            let f = book.find(&Query::new(text), &one).unwrap();
+            if f.total == 0 || f.hits.iter().any(|h| h.location.cell != cell) {
+                st.misplaced += 1;
+                notes.push(format!(
+                    "只在 {cell} 里找「{text}」：{} 处，落在 {:?}",
+                    f.total,
+                    f.hits
+                        .iter()
+                        .map(|h| h.location.cell.as_str())
+                        .collect::<Vec<_>>()
+                ));
+            }
+            let mut q = Query::new(text);
+            q.max_hits = 100;
+            let f = book.find(&q, &FindScope::default()).unwrap();
+            if !f.truncated
+                && !f
+                    .hits
+                    .iter()
+                    .any(|h| h.location.sheet == s.name && h.location.cell == cell)
+            {
+                st.missing += 1;
+                notes.push(format!(
+                    "整份找「{text}」：{} 处，没有「{}」{cell}",
+                    f.total, s.name
+                ));
+            }
+            if s.visibility != Visibility::Visible
+                && f.hits.iter().any(|h| {
+                    h.location.sheet == s.name
+                        && h.location.hidden != Some(engine_excel::Hidden::Sheet)
+                })
+            {
+                st.unmarked += 1;
+            }
+            if text.chars().any(|c| c.is_ascii_graphic()) {
+                let w = wide(text);
+                if book.find(&Query::new(&w), &one).unwrap().total == 0 {
+                    st.wide += 1;
+                    notes.push(format!("只在 {cell} 里找全角的「{w}」：没找到"));
+                }
+            }
+            // where 查回这一行
+            let col = engine_excel::addr::col_name(c.col);
+            for (op, bad) in [
+                (Op::Contains, &mut st.contains_bad),
+                (Op::Eq, &mut st.equal_bad),
+            ] {
+                let got = book
+                    .read(&Read {
+                        sheet: s.name.clone(),
+                        rows: Some(r.row.to_string()),
+                        filter: vec![Cond {
+                            column: Some(col.clone()),
+                            op,
+                            value: text.to_string(),
+                        }],
+                        ..Read::default()
+                    })
+                    .unwrap();
+                if got.rows.len() != 1 {
+                    *bad += 1;
+                    notes.push(format!(
+                        "查 {col} {} 「{text}」（第 {} 行）：没列出",
+                        op.symbol(),
+                        r.row
+                    ));
+                }
+            }
+        }
+    }
+    let started = Instant::now();
+    let f = book
+        .find(
+            &Query::new("引擎核对用的不存在的词 zqxj"),
+            &FindScope::default(),
+        )
+        .unwrap();
+    let ms = started.elapsed().as_millis();
+    st.total_ms += ms;
+    if ms >= st.slowest.0 {
+        st.slowest = (ms, rel.to_string());
+    }
+    report.push_str(&format!("找一个没有的词：{} 处，{ms} ms\n", f.total));
+    for note in notes.iter().take(10) {
+        report.push_str(&format!("查和找：{note}\n"));
+    }
+    if notes.len() > 10 {
+        report.push_str(&format!("……查和找还有 {} 处\n", notes.len() - 10));
+    }
 }
