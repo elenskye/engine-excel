@@ -203,7 +203,7 @@ v0.2 Phase 4 定的，细节和原因见 `docs/decisions/0004`。
 - **借 Excel 转的固定样本**（提交进 `samples/fixed/`）：.xls、.xlsb 纯 Rust 写不出来。Phase 1 用本机 Excel（`scripts/fixed-samples.sh`）把生成的 .xlsx 各另存成 Excel 存的 .xlsx、.xls、.xlsb、.ods，再加一份加了打开密码的。都是自己生成的，没有许可证问题；来源写进 `samples/README.md`。
 - **真实文件**（只在本机 `local/`，不进 Git）：站主给的副本，见 `HANDOFF.md`「等你」；另有站主同意下载的公开测试文件约 40 份（来源、许可在 `local/SOURCES.md`，`docs/decisions/0002`）。批量核对标 `#[ignore]`，用环境变量 `ENGINE_EXCEL_REAL=<目录>` 指过去，手动跑：每份读一遍 `outline`、每张表读完、和 calamine 逐格对值；v0.3 起每份做几处改动再核对。
 
-## 10. Mac 专属和云端
+## 10. Mac 专属
 
 | 什么 | 怎么做 | 没有时 |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ v0.2 Phase 4 定的，细节和原因见 `docs/decisions/0004`。
 | 借 Excel 的验收 | 打开引擎写的文件、重算、另存到临时目录、读回比公式结果；不开窗口 | 只是手动跑的测试，不进工具 |
 | 借 Excel 转固定样本 | 一次性，Phase 1 | — |
 
-别的全是纯 Rust，Linux 上能编译、能测。照家族的分工，云端 Claude 只做 engine-web，本引擎由 Codex 在本机做；真实副本也只在本机。
+别的全是纯 Rust，Linux 上能编译、能测。本引擎由 Codex 在本机做；真实副本也只在本机。
 
 ## 11. 还没定的
 

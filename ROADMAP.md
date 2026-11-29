@@ -2,7 +2,7 @@
 
 现在：**v0.2.0 读与查发版**（tag `v0.2.0`，2026-11-28，站主让本机 Claude 直接做）：样本、旧代码对照、读 .xlsx、流式的读与查、CSV 和旧格式、工具包和 find，真实副本批量核对过。下一步 v0.3.0「改与建」：先把大纲细化成 Phase 表，站主看过再做。
 
-分工见 `CLAUDE.md`「二」：Codex 在本机实施，本机 Claude 审核、commit、打 tag；云端 Claude 不做本引擎。设计见 `docs/design.md`，范围见 `docs/decisions/0001`。
+分工见 `CLAUDE.md`「二」：Codex 在本机实施，本机 Claude 审核、commit、打 tag。设计见 `docs/design.md`，范围见 `docs/decisions/0001`。
 
 ## 版本表
 
