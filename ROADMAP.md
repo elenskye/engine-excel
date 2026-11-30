@@ -2,6 +2,8 @@
 
 现在：**v0.2.0 读与查发版**（tag `v0.2.0`，2026-11-28，站主让本机 Claude 直接做）：样本、旧代码对照、读 .xlsx、流式的读与查、CSV 和旧格式、工具包和 find，真实副本批量核对过。下一步 v0.3.0「改与建」：先把大纲细化成 Phase 表，站主看过再做。
 
+**先做完引擎，再接 App**（站主 2026-11-30 定，`docs/decisions/0006`，总仓库 `0016`）：v0.3–v0.5 把功能做完，v0.6 接 Pomelo、v0.7 接 Pith；接入时引擎只补接口、修 Bug，不加新功能。
+
 分工见 `CLAUDE.md`「二」：Codex 在本机实施，本机 Claude 审核、commit、打 tag。设计见 `docs/design.md`，范围见 `docs/decisions/0001`。
 
 ## 版本表
@@ -11,11 +13,11 @@
 | v0.1.0 | 计划、设计稿、骨架 | engine-excel | 完成（没打 tag） |
 | v0.2.0 | **读与查**：值、公式和上次的结果、日期和百分比；大表按需查（按行号、按条件）；CSV（编码、分隔符）；.xls、.xlsb、.ods、Numbers 只读；`excel_find`（表名 + 单元格 + 表头）；工具包和命令行 | engine-excel | 完成（tag `v0.2.0`） |
 | v0.3.0 | **改与建**：改单元格（样式原样）；增删行（别的表里的公式、合并格、条件格式跟着移）；新建表；CSV 也能改格子、增删行（站主 2026-11-28 定）；写出前用 calamine 独立核对；借本机 Excel 的重算验收 | engine-excel | 大纲 |
-| v0.4.0 | **接 Pomelo**：`youzi/excel.rs`（读、改、建）、`youzi/office.rs` 的读表和大表查询换成引擎 | Pomelo 为主，引擎补接口 | 大纲 |
-| v0.5.0 | **接 Pith**：`research/content.rs` 的读表和 CSV 换成引擎 | Pith 为主，引擎补接口 | 大纲 |
-| v0.6.0 | 增删列、增删改名工作表、格式（数字格式、加粗、颜色、列宽） | engine-excel | 大纲 |
-| v0.7.0 | 图表（读出用的数据、新建简单的图）、透视表和表格对象里的数据 | engine-excel | 大纲 |
-| v1.0.0 | 完成体：冻结接口和工具清单，Pomelo、Pith 钉 v1.0.0，全量回归 | 全部 | 大纲 |
+| v0.4.0 | 增删列、增删改名工作表、格式（数字格式、加粗、颜色、列宽）（原 v0.6） | engine-excel | 大纲 |
+| v0.5.0 | 图表（读出用的数据、新建简单的图）、透视表和表格对象里的数据（原 v0.7）。做完引擎的功能就齐了 | engine-excel | 大纲 |
+| v0.6.0 | **接 Pomelo**（原 v0.4）：`youzi/excel.rs`（读、改、建）、`youzi/office.rs` 的读表和大表查询换成引擎 | Pomelo 为主，引擎只补接口、修 Bug | 大纲 |
+| v0.7.0 | **接 Pith**（原 v0.5）：`research/content.rs` 的读表和 CSV 换成引擎 | Pith 为主，引擎只补接口、修 Bug | 大纲 |
+| v1.0.0 | 完成体：接口和工具清单审一遍，Pomelo、Pith 一起改钉 `v1.0.0`，全量回归 | 全部 | 大纲 |
 
 每一版都是「新增功能」：分 Phase，只在最后一个 Phase 收尾时打 tag。App 那边每次接入是它自己的一个版本，程度到时问站主。同一个 App 一次只接一个引擎（engine-pdf、engine-web、engine-word 也在接 Pith、Pomelo），撞上了就并进 App 的同一个版本。
 
@@ -35,11 +37,11 @@ Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.m
 ## 之后的版本（大纲，开工前细化成 Phase 表、站主看过再做）
 
 - **v0.3.0 改与建**：搬 Pomelo 的 `plan_cell`、`plan_add`、`plan_delete`、`ranges_ending_at`、`apply`、`new_xlsx`、`clean_sheets` 和 14 个测试；`verify::compare`；`excel_edit`、`excel_create`；借 Excel 的重算验收（Mac，`#[ignore]`）。CSV 顺带能改格子、增删行，原来的编码、分隔符、换行、引号写法照旧（站主 2026-11-28 定，`docs/decisions/0005`）。核对：同样的改动，新文件和旧 `apply` 逐字节一样。
-- **v0.4.0 接 Pomelo**（在 Pomelo 仓库，照 Pomelo 的规矩）：`pomelo_excel`、`pomelo_table` 换成引擎的工具（Pomelo 照名字覆盖说明，`excel_edit` 默认只核对、进确认卡片）；知识库读表换成 `grid`；确认卡片、能改哪些文件、分段留在 Pomelo。
-- **v0.5.0 接 Pith**（在 Pith 仓库）：下载到的 .xlsx、.xls、CSV 取正文换成 `Book::text`；Pith 只读表。
-- **v0.6.0**：`excel_edit` 加增删列；`excel_sheet`、`excel_format`。
-- **v0.7.0**：`excel_chart`；表格对象、透视表的数据由 `excel_outline` 列出、`excel_read` 读；有表格对象的表能增删行（跟着移表格对象的范围）。
-- **v1.0.0**：接口和工具清单审一遍、冻结；Pomelo、Pith 钉 `v1.0.0` 回归。
+- **v0.4.0**：`excel_edit` 加增删列；`excel_sheet`、`excel_format`。
+- **v0.5.0**：`excel_chart`；表格对象、透视表的数据由 `excel_outline` 列出、`excel_read` 读；有表格对象的表能增删行（跟着移表格对象的范围）。
+- **v0.6.0 接 Pomelo**（在 Pomelo 仓库，照 Pomelo 的规矩）：`pomelo_excel`、`pomelo_table` 换成引擎的工具（Pomelo 照名字覆盖说明，`excel_edit` 默认只核对、进确认卡片）；知识库读表换成 `grid`；确认卡片、能改哪些文件、分段留在 Pomelo。引擎只补接口、修 Bug。
+- **v0.7.0 接 Pith**（在 Pith 仓库）：下载到的 .xlsx、.xls、CSV 取正文换成 `Book::text`；Pith 只读表。引擎同上。
+- **v1.0.0**：接口和工具清单审一遍；Pomelo、Pith 一起改钉 `v1.0.0` 回归。
 
 ## 用户验收清单
 
@@ -47,7 +49,7 @@ Codex 照下表一个 Phase 一个 Phase 做，每个 Phase 做完写 `HANDOFF.m
 
 - [ ] v0.2.0：在终端里用 `engine-excel call excel_read` 读一份自己的 Excel 副本，值、日期、百分比、公式读起来对；`engine-excel call excel_find` 找一个词（试一次「行名 数值」这种两个词的），位置和表头对；读一份 GBK 的 CSV 不乱码；读一份自己的 .numbers（会借 Numbers 导出，第一次要允许控制 Numbers）。命令怎么写见 `docs/toolkit.md`「命令行」。
 - [ ] v0.3.0：改过、新建的文件在 Excel 里打开不弹「修复」；公式重算后的结果对；加的行样子跟上面一行一样。
-- [ ] v0.4.0：柚子读、提议、写入 Excel 照常；大表按行号、按条件查得到。
-- [ ] v0.5.0：Pith 研究里下载到的表格、CSV 取出的正文和以前一样（日期变成看得懂的样子）。
-- [ ] v0.6.0：在 Excel 里看格式、列宽、新加的表和列。
-- [ ] v0.7.0：在 Excel 里看新建的图。
+- [ ] v0.4.0：在 Excel 里看格式、列宽、新加的表和列。
+- [ ] v0.5.0：在 Excel 里看新建的图。
+- [ ] v0.6.0：柚子读、提议、写入 Excel 照常；大表按行号、按条件查得到。
+- [ ] v0.7.0：Pith 研究里下载到的表格、CSV 取出的正文和以前一样（日期变成看得懂的样子）。

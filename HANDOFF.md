@@ -51,4 +51,6 @@
 
 ## 下一轮
 
+> 2026-11-30：先做完引擎、再接 App（`docs/decisions/0006`，总仓库 `0016`）。版本表改成 v0.3 改与建 → v0.4 增删列、工作表、格式 → v0.5 图表、透视表 → v0.6 接 Pomelo → v0.7 接 Pith → v1.0。
+
 v0.3.0「改与建」：把 `ROADMAP.md` 的大纲细化成 Phase 表（搬 Pomelo 的改与建和 14 个测试、`verify::compare`、`excel_edit`、`excel_create`、CSV 的改格子和增删行、借 Excel 的重算验收），站主看过再做。

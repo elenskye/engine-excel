@@ -35,12 +35,12 @@
 | `excel_find` | v0.2 | 找一个词或一句话 | `file`、`query`、`sheets`、`range`（`"A1:F200"`）、`within`（`values` 默认 / `formulas` / `both`）、`max_hits`、`context`、`header_row` | engine-core 的 `Found<ExcelLoc>`；每处写成「表「预算」B3（金额 · 房租）」 | 只读 |
 | `excel_edit` | v0.3 | 改格子、在某行后加行、删行 | `file`、`changes`（`sheet`、`cell`、`value`）、`add_rows`（`sheet`、`after`、`rows`）、`delete_rows`（`sheet`、`rows`）、`check_only`（默认 `false`） | 每处的前后对照、拒绝的和原因、提醒（比如合计的范围会扩进新行）、原文件的 SHA-256；不是 `check_only` 时附新文件的字节 | 新字节 |
 | `excel_create` | v0.3 | 新建一个工作簿 | `name`、`sheets`（`name`、`rows`，第一行是表头） | 新文件的字节 + 预览 | 新字节 |
-| `excel_sheet` | v0.6 | 增删、改名、挪动工作表 | `file`、`add`、`delete`、`rename`、`move` | 新文件的字节 + 改了什么 | 新字节 |
-| `excel_format` | v0.6 | 数字格式、加粗、颜色、底色、列宽 | `file`、`ranges`（`sheet`、`range` + 要改的样子） | 新文件的字节 + 改了什么 | 新字节 |
-| `excel_chart` | v0.7 | 列出图表和它用的数据；新建简单的图（柱、折线、饼） | `file`、`sheet`、`add`（类型、数据范围、标题、放哪） | 图表列表，或新文件的字节 | 只读 / 新字节 |
+| `excel_sheet` | v0.4 | 增删、改名、挪动工作表 | `file`、`add`、`delete`、`rename`、`move` | 新文件的字节 + 改了什么 | 新字节 |
+| `excel_format` | v0.4 | 数字格式、加粗、颜色、底色、列宽 | `file`、`ranges`（`sheet`、`range` + 要改的样子） | 新文件的字节 + 改了什么 | 新字节 |
+| `excel_chart` | v0.5 | 列出图表和它用的数据；新建简单的图（柱、折线、饼） | `file`、`sheet`、`add`（类型、数据范围、标题、放哪） | 图表列表，或新文件的字节 | 只读 / 新字节 |
 
-- 增删列在 v0.6 并进 `excel_edit`（`add_cols`、`delete_cols`），和增删行一个写法。
-- 表格对象、透视表里的数据在 v0.7 由 `excel_outline` 列出、`excel_read` 的 `table` 参数读。
+- 增删列在 v0.4 并进 `excel_edit`（`add_cols`、`delete_cols`），和增删行一个写法。
+- 表格对象、透视表里的数据在 v0.5 由 `excel_outline` 列出、`excel_read` 的 `table` 参数读。
 
 错误种类（除 engine-core 的通用种类外）：
 
@@ -187,8 +187,8 @@ v0.2 Phase 4 定的，细节和原因见 `docs/decisions/0004`。
 | --- | --- | --- |
 | v0.2 | Pomelo `excel.rs` 的读（`Book::open`、`parse_sheet`、`Styles`、日期、公式文字、`outline`、`read_rows`、`merged_text`）；`office.rs` 的 `read_table`、`parse_csv`、`table_query`；Pith `content.rs` 的 `csv_rows`、`decode`、`sheet_text` | Phase 1 先把这几段旧代码原样复制进测试的对照工具（`tests/baseline/`，只补最少的垫片，不进库），在样本和真实副本上跑一遍，结果存成对照：样本的进 `tests/fixtures/baseline/`，真实副本的只放 `local/baseline/`。搬完逐字段比；有意的差别（物理行号、日期写法、编码）写进 `tests/fixtures/baseline/DIFF.md` |
 | v0.3 | Pomelo `plan_cell`、`plan_add`、`plan_delete`、`ranges_ending_at`、`apply`、`new_xlsx`、`clean_sheets`、`preview` 和它们的 14 个测试 | 测试搬过来照样过；同样的改动，新文件和旧 `apply` 逐字节一样；借本机 Excel 打开重算、读回，公式的结果对（Mac，`#[ignore]`） |
-| v0.4 接 Pomelo | 换 `excel.rs`、`office.rs` 表格部分；`pomelo_excel`、`pomelo_table` 换成引擎的工具，Pomelo 照名字覆盖说明，`excel_edit` 的 `check_only` 默认 `true` | 柚子的工具箱测试（`excel_reads_proposes_and_writes`）、`chat.rs` 里读改 Excel 的测试照样过；`pomelo_table` 原来的行号不算表头，换成物理行号，提示词和测试跟着改 |
-| v0.5 接 Pith | 换 `content.rs` 的表格和 CSV | `csv_handles_quotes_and_delimiters`、`spreadsheets_pdfs_and_documents`、`encodings` 照样过；`fixtures::platform_xlsx` 读出的正文和原来一样（日期从序号变成日期是改进，写进 DIFF） |
+| v0.6 接 Pomelo | 换 `excel.rs`、`office.rs` 表格部分；`pomelo_excel`、`pomelo_table` 换成引擎的工具，Pomelo 照名字覆盖说明，`excel_edit` 的 `check_only` 默认 `true` | 柚子的工具箱测试（`excel_reads_proposes_and_writes`）、`chat.rs` 里读改 Excel 的测试照样过；`pomelo_table` 原来的行号不算表头，换成物理行号，提示词和测试跟着改 |
+| v0.7 接 Pith | 换 `content.rs` 的表格和 CSV | `csv_handles_quotes_and_delimiters`、`spreadsheets_pdfs_and_documents`、`encodings` 照样过；`fixtures::platform_xlsx` 读出的正文和原来一样（日期从序号变成日期是改进，写进 DIFF） |
 
 **回退**：引擎有问题，App 把 tag 改回上一版。接入本身有问题，装回 App 的上一版，或 `git revert` 接入那几笔。不在 App 里留新旧两套。
 
