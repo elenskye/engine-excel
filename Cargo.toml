@@ -1,6 +1,6 @@
 [package]
 name = "engine-excel"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
 description = "Pith、Pomelo 共用的表格引擎：读、查、找、改单元格和行、新建表；公式交给 Excel 重算"
@@ -14,7 +14,7 @@ samples = []
 [dependencies]
 calamine = "^0.38.0"
 encoding_rs = "^0.8.44"
-engine-core = { git = "https://github.com/elenskye/engine-core", tag = "v0.4.1", features = ["encoding"] }
+engine-core = { git = "https://github.com/elenskye/engine-core", tag = "v0.5.0", features = ["encoding"] }
 memchr = "^2.8.3"
 quick-xml = "^0.42.0"
 serde = { version = "^1.0.229", features = ["derive"] }

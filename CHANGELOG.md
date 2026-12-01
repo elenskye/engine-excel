@@ -2,6 +2,10 @@
 
 每个发出去的版本（tag `v<版本>`）：公共接口和工具清单的变化、App 升级要改什么。
 
+## v0.2.1
+
+- 改钉 engine-core `v0.5.0`（统一钉最新版本，总仓库 `decisions/0017`）。engine-core 只加了 `stable_id`，本引擎没用到，接口和行为不变；App 升级什么都不用改。
+
 ## v0.2.0
 
 首个可接入的版本：读与查、找、工具包和命令行。设计见 `docs/design.md`，接线见 `docs/toolkit.md`，选型见 `docs/decisions/0002`–`0005`。
