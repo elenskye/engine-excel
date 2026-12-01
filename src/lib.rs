@@ -67,6 +67,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 mod tests {
     #[test]
     fn version_matches_manifest() {
-        assert_eq!(super::VERSION, "0.2.1");
+        assert_eq!(super::VERSION, "0.2.2");
     }
 }

@@ -27,7 +27,7 @@ Pith、Pomelo 共用的表格引擎（Rust 库 + 给 Agent 的工具包 + 命令
 
 ```toml
 [dependencies]
-engine-excel = { git = "https://github.com/elenskye/engine-excel", tag = "v0.2.0" }
+engine-excel = { git = "https://github.com/elenskye/engine-excel", tag = "v0.2.2" }
 ```
 
 工具包怎么接、能覆盖什么、结果和 `data` 的样子见 `docs/toolkit.md`。

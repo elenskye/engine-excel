@@ -1,6 +1,6 @@
 # HANDOFF
 
-更新：2026-11-28 · v0.2.0 Phase 5、6，发版 · 本机 Claude（站主让本机 Claude 直接做 Phase 5、6，决策点用提问问）
+更新于 2026-12-01。**v0.2.2**（tag `v0.2.2`，本机打的、等推）：只改钉 engine-core `v0.5.1`（find 查询那头带横线时找不到的 Bug，engine-word v0.4.0 收尾时发现，站主定当轮修、所有引擎和 App 改钉）；`./scripts/check.sh` 通过，接口和行为别的不变。下面是 v0.2.1 及以前的状态，照旧有效。
 
 > 准则（2026-12-01，总仓库 `docs/decisions/0017`，见 `CLAUDE.md`「二」「三」）：引擎的会话能直接改用到它的 App（Pith、Pomelo、Peck；直接、间接用到和正在接的都算），动之前必读 App 的 `CLAUDE.md`、照它的规矩做；App 没在做新版时改钉、改接口算补丁号，照 App 的规矩装正式版。改已有接口不用再先问，同一轮把用到它的引擎和 App 都改好（在 App 的会话里改照旧先问）。所有引用统一钉最新 tag，用法的差别写进文档。v1.0.0 只是完全体的标志，不冻结。
 
@@ -41,6 +41,12 @@
 - find 整句不跨格：「房租3000」（不带空格）找不到 A4、B4 两格，要写成两个词。
 
 ## 等你
+
+- **push v0.2.2**（engine-core `v0.5.1` 已推；推了以后 Pith、Pomelo、Peck 才能换回钉 tag）：
+
+  ```bash
+  cd ~/Documents/GitHub/personal-engine-studio/engine-excel && git push origin main && git push origin v0.2.2
+  ```
 
 1. **push，先推 engine-excel（含 tag），再推总仓库**（engine-core v0.4.1 已推）：
    ```bash
